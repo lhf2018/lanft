@@ -1,36 +1,35 @@
-# LanFT Protocol v1
+# LanFT 协议 v1
 
-Minimal contract for Windows Agent and future iOS. Keep stable.
+Windows Agent 与后续 iOS 等客户端必须对齐本契约。变更需升 `ver`。
 
-## Ports
+## 端口
 
-| Port | Bind | Role |
+| 端口 | 绑定 | 用途 |
 |------|------|------|
-| 53317 | `0.0.0.0` | Peer transfer HTTP |
-| 53318 | `127.0.0.1` | Local UI + control API + static web |
+| TCP **53317** | `0.0.0.0` | 设备间传文件（Peer HTTP） |
+| TCP **53318** | `127.0.0.1` | 本机 UI + 控制 API + 静态页 |
+| UDP **53319** | 各网卡广播 | 设备发现 |
 
-## UDP discovery (every ~3s)
+## UDP 发现（约每 3 秒）
 
-Broadcast/subnet to UDP `53317` (same port number family; discovery uses UDP 53319 to avoid clash).
-
-**Correction for implementation:** use UDP **53319** for discovery announce/listen so TCP 53317 stays free for HTTP.
-
-Payload JSON:
+向子网广播地址发送 JSON（UTF-8）：
 
 ```json
 {
   "magic": "LANFT1",
   "ver": 1,
   "id": "<uuid>",
-  "name": "<display name>",
+  "name": "<显示名>",
   "port": 53317,
   "platform": "windows"
 }
 ```
 
-Offline if no packet for ~15s.
+- `magic` 必须为 `LANFT1`，`ver` 必须为 `1`。
+- `port` 为对方 **TCP 传输端口**（默认 53317）。
+- 约 **15 秒** 未再收到某 `id` 的包 → 视为离线（手动添加的节点可保留）。
 
-## Peer HTTP (port 53317)
+## Peer HTTP（`:53317`）
 
 ### `GET /v1/health`
 
@@ -43,7 +42,7 @@ Offline if no packet for ~15s.
 ```json
 {
   "id": "<uuid>",
-  "name": "<display name>",
+  "name": "<显示名>",
   "platform": "windows",
   "ver": 1
 }
@@ -51,65 +50,64 @@ Offline if no packet for ~15s.
 
 ### `POST /v1/offer`
 
-Request:
+请求：
 
 ```json
 {
-  "offerId": "<uuid>",
-  "fromId": "<sender device id>",
-  "fromName": "<sender name>",
-  "name": "<filename only>",
+  "offerId": "<可选，发送方建议 id>",
+  "fromId": "<发送方 device id>",
+  "fromName": "<发送方显示名>",
+  "name": "<仅文件名，不含路径>",
   "size": 123456789
 }
 ```
 
-Response (immediate; acceptance is async via local UI):
+立即响应（是否接收由对方 UI 异步决定）：
 
 ```json
-{ "ok": true, "offerId": "<uuid>" }
+{ "ok": true, "offerId": "<接收方分配的 id，后续以它为准>" }
 ```
-
-Receiver shows UI; sender polls `GET /v1/offer/{offerId}` until accepted/rejected/expired.
 
 ### `GET /v1/offer/{offerId}`
 
+发送方轮询：
+
 ```json
 {
-  "status": "pending|accepted|rejected|expired",
-  "token": "<only when accepted>"
+  "status": "pending|accepted|rejected|expired|receiving|done|failed",
+  "token": "<仅 status 为 accepted/receiving 时出现>"
 }
 ```
 
 ### `PUT /v1/blob`
 
-Headers:
+请求头：
 
 - `Authorization: Bearer <token>`
-- `Content-Length: <size>`
-- `X-File-Name: <filename>` (optional; token already bound)
+- `Content-Length: <与 offer 中 size 一致>`
 
-Body: raw file bytes (no compression).
+Body：文件**原始字节**（禁止压缩 / Content-Encoding）。
 
-Response: `{ "ok": true }` when fully written.
+成功：`{ "ok": true }`。大小不符或 token 无效则 4xx，接收方删除不完整文件。
 
-## Local control (port 53318, localhost only)
+## 本机控制 API（`:53318`，仅 localhost）
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/api/state` | me, peers, inbox, transfers, settings |
-| POST | `/api/pick-dir` | 弹出系统文件夹选择框，选中后写入保存目录并返回 `{ path }`；取消返回 `{ cancelled: true }` |
-| POST | `/api/peers/manual` | `{ "host": "192.168.1.2", "port": 53317 }` |
-| POST | `/api/send` | `multipart/form-data`: `peerId` + `file`（浏览器选文件上传到本机 Agent，再转发对端） |
-| POST | `/api/inbox/{offerId}/accept` | accept incoming |
-| POST | `/api/inbox/{offerId}/reject` | reject |
-| POST | `/api/open-ui` | noop helper |
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/state` | `me` / `peers` / `inbox` / `transfers` / `settings` / `hint` |
+| POST | `/api/settings` | `{ "name", "saveDir" }` |
+| POST | `/api/pick-dir` | 系统文件夹对话框；成功 `{ ok, path }`；取消 `{ ok:false, cancelled:true }` |
+| POST | `/api/peers/manual` | `{ "host", "port" }`，会尝试 `GET /v1/device` 补全信息 |
+| POST | `/api/send` | `multipart/form-data`：`peerId` + `file` |
+| POST | `/api/inbox/{offerId}/accept` | 同意入站，生成 token |
+| POST | `/api/inbox/{offerId}/reject` | 拒绝 |
 
-Static UI served from `/` (embedded or `web/dist`).
+静态 UI 由同一端口的 `/` 提供（嵌入 `webdist`）。
 
-## Security rules
+## 安全规则
 
-1. Incoming file requires UI accept before token issued.
-2. Token valid ~5 minutes, single blob upload.
-3. Control API only on 127.0.0.1.
-4. Sanitize filenames: basename only, reject `..`.
-5. Process exit stops discovery and servers.
+1. 未 UI 确认不得下发 token，不得写入最终文件。  
+2. token 约 5 分钟有效，仅用于一次 blob。  
+3. 控制 API 不得绑定到非本机地址。  
+4. 文件名只取 basename，拒绝 `..` 与空名。  
+5. 进程退出即停止发现与两个 HTTP 服务。
