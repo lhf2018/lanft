@@ -1,9 +1,7 @@
 # Dependencies / build
 node_modules/
-dist/
 build/
 target/
-*.exe
 *.dll
 *.so
 *.dylib
@@ -13,8 +11,9 @@ agent/bin/
 *.test
 coverage.out
 
-# Generated (optional keep — ignore local regen noise)
-# shared/gen/ is tracked when intentionally committed
+# Built binaries
+*.exe
+agent/lanft
 
 # IDE / OS
 .idea/

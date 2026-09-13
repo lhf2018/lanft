@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LanFT</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg"></div>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">LanFT</span>
+      <span id="meName" class="me">…</span>
+    </div>
+    <div class="status-wrap">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">发现中</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <div class="card-head">
+        <h2>附近设备</h2>
+        <button type="button" id="btnRefresh" class="ghost">刷新</button>
+      </div>
+      <p id="emptyPeers" class="muted">未发现设备。可检查防火墙，或下方手动添加 IP。</p>
+      <ul id="peerList" class="peers"></ul>
+      <form id="manualForm" class="manual">
+        <input id="manualHost" type="text" placeholder="手动 IP，如 192.168.1.8" required />
+        <input id="manualPort" type="number" placeholder="53317" value="53317" />
+        <button type="submit">添加</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>传输进度</h2>
+      <div id="transfers" class="transfers">
+        <p class="muted">暂无传输</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>设置</h2>
+      <form id="settingsForm" class="settings">
+        <label>显示名称<input id="setName" type="text" /></label>
+        <label>保存目录
+          <div class="path-row">
+            <input id="setDir" type="text" readonly placeholder="点击右侧选择文件夹" />
+            <button type="button" id="btnPickDir" class="ghost">选择文件夹</button>
+          </div>
+        </label>
+        <button type="submit">保存</button>
+      </form>
+      <p id="hint" class="hint"></p>
+    </section>
+  </main>
+
+  <dialog id="sendDialog">
+    <form method="dialog" id="sendForm" class="dialog-body">
+      <h3>发送到 <span id="sendPeerName"></span></h3>
+      <input type="file" id="sendFile" required />
+      <div class="dialog-actions">
+        <button type="button" id="sendCancel" class="ghost" value="cancel">取消</button>
+        <button type="submit" id="sendGo">发送</button>
+      </div>
+      <p id="sendErr" class="error"></p>
+    </form>
+  </dialog>
+
+  <dialog id="inboxDialog">
+    <div class="dialog-body">
+      <h3>收到文件请求</h3>
+      <p id="inboxMeta"></p>
+      <div class="dialog-actions">
+        <button type="button" id="inboxReject" class="ghost">拒绝</button>
+        <button type="button" id="inboxAccept">接收</button>
+      </div>
+    </div>
+  </dialog>
+
+  <input type="hidden" id="selectedPeerId" />
+  <script src="/app.js"></script>
+</body>
+</html>

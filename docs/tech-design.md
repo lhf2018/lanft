@@ -1,7 +1,9 @@
 # 局域网文件互传 — 技术方案
 
-> 文档版本：v0.2  
-> 对应仓库布局：`agent` / `shared` / `web` / `desktop` / `mobile/ios` / `scripts` / `tests` / `docs`
+> 文档版本：v0.3  
+> 对应仓库布局：`agent` / `shared` / `web` / `desktop` / `mobile/ios` / `scripts` / `tests` / `docs`  
+>  
+> **当前一期落地请读 [`phase1-win-ios.md`](./phase1-win-ios.md)**（简单 / 免费 / 相对安全 / **本机 Web UI**：UDP + 明文 HTTP + 确认 + 短时 token；不做 TLS/mDNS/安装壳）。下文保留总体愿景，未列入一期的能力一律后置。
 
 ## 1. 产品定位与约束
 
