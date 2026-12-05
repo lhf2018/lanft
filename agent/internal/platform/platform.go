@@ -80,13 +80,18 @@ func PickDirectory(title string) (string, error) {
 }
 
 func pickDirWindows(title string) (string, error) {
+	// PowerShell encodes [Console] output with the OEM code page (e.g. 936/GBK),
+	// which mangles Chinese directory names; write raw UTF-8 bytes instead.
 	script := fmt.Sprintf(`
 Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
 $d.Description = %s
 $d.ShowNewFolderButton = $true
 $r = $d.ShowDialog()
-if ($r -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }
+if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes($d.SelectedPath)
+  [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
+}
 `, powershellQuote(title))
 	cmd := exec.Command("powershell", "-NoProfile", "-STA", "-Command", script)
 	out, err := cmd.Output()
