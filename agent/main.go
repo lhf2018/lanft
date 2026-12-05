@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -52,7 +51,7 @@ func main() {
 		ID:       deviceID,
 		Name:     deviceName,
 		Port:     config.TransferPort,
-		Platform: runtime.GOOS,
+		Platform: platform.DisplayPlatform(),
 	}
 	reg := discovery.NewRegistry(self)
 	disc, err := discovery.Start(reg)
@@ -74,7 +73,7 @@ func main() {
 		WebFS:      webFS,
 		DeviceID:   deviceID,
 		DeviceName: deviceName,
-		Platform:   runtime.GOOS,
+		Platform:   platform.DisplayPlatform(),
 		PeerPort:   config.TransferPort,
 	}
 

@@ -2,6 +2,7 @@
 node_modules/
 build/
 target/
+desktop/dist/
 *.dll
 *.so
 *.dylib

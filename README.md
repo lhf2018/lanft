@@ -3,7 +3,7 @@
 局域网文件互传：同一 Wi‑Fi / 有线网内，设备之间直接传照片、视频和大文件。  
 **不走公网、不压缩、不限大小**；用完退出即停止共享。
 
-当前一期已实现 **Windows 客户端**（本机网页 UI）。iOS 按同一协议后续对接。
+当前已实现 **Windows 客户端**（本机网页 UI），并提供复用同一界面的 **macOS 桌面应用壳**。iOS 按同一协议后续对接。
 
 | 文档 | 说明 |
 |------|------|
@@ -88,6 +88,25 @@ go build -o lanft.exe .
 ```
 
 在 Alpha 的 UI（53318）手动添加 `127.0.0.1:53417`。
+
+---
+
+## 构建 macOS 应用
+
+需要 Go 1.22+ 与 Xcode Command Line Tools：
+
+```bash
+./desktop/scripts/build-macos.sh
+open desktop/dist/LanFT.app
+```
+
+构建 Intel + Apple Silicon 通用应用：
+
+```bash
+LANFT_MACOS_ARCH=universal ./desktop/scripts/build-macos.sh
+```
+
+macOS 与 Windows 复用 `web/dist`，界面与交互保持一致。更多说明见 [`desktop/README.md`](desktop/README.md)。
 
 ---
 

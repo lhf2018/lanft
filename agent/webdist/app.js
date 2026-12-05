@@ -45,6 +45,18 @@ function statusLabel(s) {
   return map[s] || s;
 }
 
+function platformLabel(platform) {
+  const map = {
+    darwin: "macOS",
+    macos: "macOS",
+    windows: "Windows",
+    linux: "Linux",
+    ios: "iOS",
+    android: "Android",
+  };
+  return map[String(platform || "").toLowerCase()] || platform || "设备";
+}
+
 function render(data) {
   document.getElementById("meName").textContent = data.me?.name || "";
   document.getElementById("setName").value = data.settings?.name || "";
@@ -73,7 +85,7 @@ function render(data) {
     li.innerHTML = `
       <div class="peer-meta">
         <strong>${escapeHtml(p.name || p.host)}</strong>
-        <span>${escapeHtml(p.host)}:${p.port} · ${escapeHtml(p.platform || "device")}${p.manual ? " · 手动" : ""}</span>
+        <span>${escapeHtml(p.host)}:${p.port} · ${escapeHtml(platformLabel(p.platform))}${p.manual ? " · 手动" : ""}</span>
       </div>
       <button type="button" data-peer="${escapeHtml(p.id)}">发送文件</button>
     `;
@@ -185,29 +197,6 @@ document.getElementById("settingsForm").addEventListener("submit", async (e) => 
   } catch (err) {
     alert("保存失败：" + err.message);
   }
-});
-
-document.getElementById("btnPickDir").addEventListener("click", async () => {
-  const btn = document.getElementById("btnPickDir");
-  btn.disabled = true;
-  btn.textContent = "选择中…";
-  try {
-    const res = await api("/api/pick-dir", { method: "POST" });
-    if (res.cancelled) return;
-    if (res.path) {
-      document.getElementById("setDir").value = res.path;
-    }
-    await tick();
-  } catch (err) {
-    alert("选择文件夹失败：" + err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "选择文件夹";
-  }
-});
-
-document.getElementById("setDir").addEventListener("click", () => {
-  document.getElementById("btnPickDir").click();
 });
 
 document.getElementById("btnPickDir").addEventListener("click", async () => {

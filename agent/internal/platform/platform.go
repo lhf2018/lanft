@@ -18,11 +18,25 @@ func DefaultSaveDir() string {
 }
 
 func DefaultDeviceName() string {
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("scutil", "--get", "ComputerName").Output(); err == nil {
+			if name := strings.TrimSpace(string(out)); name != "" {
+				return name
+			}
+		}
+	}
 	host, err := os.Hostname()
 	if err != nil || host == "" {
 		return "LanFT Device"
 	}
 	return host
+}
+
+func DisplayPlatform() string {
+	if runtime.GOOS == "darwin" {
+		return "macOS"
+	}
+	return runtime.GOOS
 }
 
 func OpenBrowser(url string) error {
@@ -39,9 +53,14 @@ func OpenBrowser(url string) error {
 }
 
 func FirewallHint() string {
-	return fmt.Sprintf(
-		"若发现不到设备：1) 将网络配置文件改为「专用」；2) 允许 LanFT 通过防火墙（UDP 53319 / TCP 53317）；3) 关闭路由器 AP 隔离；4) 仍不行请用手动 IP。",
-	)
+	switch runtime.GOOS {
+	case "darwin":
+		return "若发现不到设备：1) 在系统设置中允许 LanFT 访问本地网络；2) 检查防火墙是否允许 LanFT 接收入站连接；3) 关闭路由器 AP 隔离；4) 仍不行请用手动 IP。"
+	case "windows":
+		return "若发现不到设备：1) 将网络配置文件改为「专用」；2) 允许 LanFT 通过防火墙（UDP 53319 / TCP 53317）；3) 关闭路由器 AP 隔离；4) 仍不行请用手动 IP。"
+	default:
+		return "若发现不到设备：1) 允许 LanFT 使用本地网络（UDP 53319 / TCP 53317）；2) 检查系统防火墙；3) 关闭路由器 AP 隔离；4) 仍不行请用手动 IP。"
+	}
 }
 
 // PickDirectory opens a native folder dialog and returns the selected path.
