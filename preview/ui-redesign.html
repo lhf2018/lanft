@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LanFT · 界面预览 v2</title>
+<style>
+  :root {
+    --bg: #e9edf6;
+    --surface: #ffffff;
+    --surface-2: #f6f8fd;
+    --surface-3: #ebf0fa;
+    --line: #e1e7f3;
+    --line-strong: #ccd6ea;
+    --text: #0d1522;
+    --text-2: #3d4a61;
+    --muted: #78849b;
+    --accent: #3b5bfd;
+    --accent-2: #12b8a6;
+    --accent-soft: rgba(59, 91, 253, 0.09);
+    --accent-soft-2: rgba(18, 184, 166, 0.10);
+    --danger: #e5484d;
+    --danger-soft: rgba(229, 72, 77, 0.09);
+    --warn: #b45309;
+    --warn-soft: rgba(217, 119, 6, 0.10);
+    --ok: #0a9c88;
+    --ok-soft: rgba(10, 156, 136, 0.10);
+    --shadow-xs: 0 1px 2px rgba(13, 21, 34, 0.05);
+    --shadow-sm: 0 2px 6px rgba(13, 21, 34, 0.05), 0 1px 2px rgba(13, 21, 34, 0.04);
+    --shadow-md: 0 18px 40px -20px rgba(13, 21, 34, 0.28), 0 4px 10px -4px rgba(13, 21, 34, 0.08);
+    --shadow-lg: 0 40px 90px -40px rgba(13, 21, 34, 0.45);
+    --radius: 24px;
+    --radius-md: 17px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  body.dark {
+    --bg: #070c16;
+    --surface: #111a29;
+    --surface-2: #16202f;
+    --surface-3: #1c283a;
+    --line: rgba(255, 255, 255, 0.075);
+    --line-strong: rgba(255, 255, 255, 0.17);
+    --text: #eef3fc;
+    --text-2: #b8c4d8;
+    --muted: #8592aa;
+    --accent-soft: rgba(99, 126, 255, 0.16);
+    --accent-soft-2: rgba(18, 184, 166, 0.14);
+    --danger-soft: rgba(229, 72, 77, 0.16);
+    --warn: #f0b45f;
+    --warn-soft: rgba(240, 180, 95, 0.13);
+    --ok: #38d6bf;
+    --ok-soft: rgba(56, 214, 191, 0.13);
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+    --shadow-md: 0 24px 50px -24px rgba(0, 0, 0, 0.9);
+    --shadow-lg: 0 50px 90px -40px rgba(0, 0, 0, 0.95);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--bg);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: rgba(59, 91, 253, 0.22); }
+
+  .bg { position: fixed; inset: 0; z-index: -2; overflow: hidden; background: var(--bg); }
+  .bg::before {
+    content: ""; position: absolute; inset: -20%;
+    background:
+      radial-gradient(620px 420px at 12% 8%, rgba(59, 91, 253, 0.20), transparent 62%),
+      radial-gradient(560px 400px at 88% 2%, rgba(18, 184, 166, 0.16), transparent 60%),
+      radial-gradient(700px 520px at 55% 108%, rgba(59, 91, 253, 0.10), transparent 65%);
+    animation: drift 26s ease-in-out infinite alternate;
+  }
+  body.dark .bg::before {
+    background:
+      radial-gradient(620px 420px at 12% 8%, rgba(59, 91, 253, 0.34), transparent 62%),
+      radial-gradient(560px 400px at 88% 2%, rgba(18, 184, 166, 0.24), transparent 60%);
+  }
+  @keyframes drift {
+    from { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+    to { transform: translate3d(1.5%, 1.5%, 0) scale(1.05); }
+  }
+
+  button { font: inherit; color: inherit; }
+  svg { display: block; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+
+  /* ---------- global transfer line ---------- */
+  .topline {
+    position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 60;
+    background: transparent; opacity: 0; transition: opacity 0.3s var(--ease);
+  }
+  .topline.on { opacity: 1; }
+  .topline i {
+    display: block; height: 100%; width: 68%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 14px rgba(59, 91, 253, 0.7);
+    transition: width 0.6s var(--ease);
+  }
+
+  /* ---------- app bar ---------- */
+  .appbar {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 30px;
+    border-bottom: 1px solid transparent;
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    backdrop-filter: saturate(180%) blur(20px);
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .appbar.scrolled { border-bottom-color: var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .mark {
+    position: relative;
+    width: 37px; height: 37px; border-radius: 12px;
+    display: grid; place-items: center;
+    background: linear-gradient(140deg, var(--accent), var(--accent-2));
+    color: #fff;
+    box-shadow: 0 10px 22px -10px rgba(59, 91, 253, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .brand-name { font-size: 18px; font-weight: 680; letter-spacing: -0.02em; }
+  .brand-name em { font-style: normal; color: var(--muted); font-weight: 500; }
+
+  .me {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 13px 6px 7px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 13px; color: var(--text-2);
+    box-shadow: var(--shadow-xs);
+  }
+  .me .avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: linear-gradient(140deg, var(--accent-soft), var(--accent-soft-2));
+    color: var(--accent); font-size: 11px; font-weight: 700;
+  }
+  .me .os { color: var(--muted); }
+  .spacer { flex: 1; }
+
+  .status {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--text-2);
+    padding: 7px 13px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--line);
+    box-shadow: var(--shadow-xs);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); position: relative; }
+  .dot::after {
+    content: ""; position: absolute; inset: -4px; border-radius: 50%;
+    border: 1px solid currentColor; opacity: 0.4;
+    animation: ring 2.2s ease-out infinite;
+  }
+  .dot.busy { background: var(--accent); }
+  @keyframes ring {
+    0% { transform: scale(0.6); opacity: 0.5; }
+    100% { transform: scale(1.6); opacity: 0; }
+  }
+
+  .icon-btn {
+    width: 38px; height: 38px;
+    display: grid; place-items: center;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text-2);
+    cursor: pointer;
+    box-shadow: var(--shadow-xs);
+    transition: background 0.18s var(--ease), color 0.18s, transform 0.18s var(--ease);
+  }
+  .icon-btn:hover { background: var(--surface-2); color: var(--text); transform: translateY(-1px); }
+  .icon-btn:active { transform: scale(0.96); }
+
+  /* ---------- layout ---------- */
+  .shell {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 26px 30px 100px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 396px;
+    gap: 20px;
+    align-items: start;
+  }
+  .col-main, .col-side { display: grid; gap: 20px; align-content: start; min-width: 0; }
+  @media (max-width: 1060px) {
+    .shell { grid-template-columns: minmax(0, 1fr); }
+    .col-side { grid-row: 2; }
+  }
+  @media (max-width: 640px) {
+    .shell { padding: 18px 16px 90px; gap: 16px; }
+    .appbar { padding: 12px 14px; gap: 8px; flex-wrap: wrap; }
+    .brand-name { font-size: 16px; }
+    .me .os, .status { display: none; }
+    .me { padding: 5px 10px 5px 6px; font-size: 12px; }
+    .panel-head { padding: 16px 16px 0; }
+    .peer-grid { grid-template-columns: 1fr; padding: 14px 16px 16px; }
+    .manual { padding: 14px 16px 16px; }
+    .transfer-list { padding: 10px 8px 12px; }
+    .settings-body { padding: 14px 16px 18px; }
+    .kv { padding: 10px 10px 14px; }
+    .side-hint { padding: 0 16px 16px; }
+    .toast-stack { left: 16px; right: 16px; bottom: 90px; align-items: stretch; }
+    .toast { max-width: none; }
+  }
+
+  .panel {
+    position: relative;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 96%, transparent), var(--surface));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 20px 22px 0;
+  }
+  .panel-head h2 { margin: 0; font-size: 15.5px; font-weight: 660; letter-spacing: -0.015em; }
+  .count { font-size: 12px; color: var(--muted); }
+  .panel-head .spacer { flex: 1; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border-radius: 11px;
+    border: 1px solid transparent;
+    padding: 9px 15px;
+    font-size: 13px; font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.16s var(--ease), filter 0.18s, background 0.18s, box-shadow 0.18s;
+    white-space: nowrap;
+  }
+  .btn:active { transform: translateY(1px) scale(0.995); }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), #5f7dff);
+    color: #fff;
+    box-shadow: 0 12px 24px -12px rgba(59, 91, 253, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+  .btn-primary:hover { filter: brightness(1.06); transform: translateY(-1px); }
+  .btn-soft { background: var(--accent-soft); color: var(--accent); }
+  .btn-soft:hover { background: rgba(59, 91, 253, 0.16); }
+  .btn-ghost { background: transparent; border-color: var(--line); color: var(--text-2); }
+  .btn-ghost:hover { background: var(--surface-2); color: var(--text); }
+  .btn-sm { padding: 7px 12px; font-size: 12.5px; border-radius: 9px; }
+
+  /* ---------- peers ---------- */
+  .drag-note {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: var(--muted);
+    padding: 4px 9px; border-radius: 999px;
+    border: 1px dashed var(--line-strong);
+  }
+  @media (max-width: 900px) { .drag-note { display: none; } }
+  .peer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+    padding: 18px 22px 20px;
+  }
+  .peer-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 3px 13px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.2s var(--ease), background 0.2s;
+  }
+  .peer-card::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    pointer-events: none;
+  }
+  body.dark .peer-card::after { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+  .peer-card:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+    background: var(--surface);
+  }
+  .peer-card.drop-target {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    transform: translateY(-2px) scale(1.005);
+    box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-md);
+  }
+  .peer-icon {
+    grid-row: span 2;
+    width: 48px; height: 48px;
+    border-radius: 15px;
+    display: grid; place-items: center;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--text-2);
+  }
+  .peer-icon.mac { background: #f1f4f9; color: #364152; }
+  body.dark .peer-icon.mac { background: #1d283a; color: #cbd5e1; }
+  .peer-icon.ios { background: rgba(124, 58, 237, 0.09); color: #7c3aed; }
+  body.dark .peer-icon.ios { background: rgba(139, 92, 246, 0.16); color: #c4b5fd; }
+  .peer-name {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    font-size: 15px; font-weight: 640; letter-spacing: -0.01em;
+  }
+  .peer-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peer-sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .peer-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .tag {
+    font-size: 11px; font-weight: 600;
+    padding: 2.5px 7px; border-radius: 6px;
+    background: var(--surface-3); color: var(--text-2);
+  }
+  .tag.live { background: var(--ok-soft); color: var(--ok); }
+
+  /* ---------- empty ---------- */
+  .empty { display: none; padding: 26px 22px 32px; text-align: center; }
+  body.is-empty .empty { display: block; }
+  body.is-empty .empty.peers { display: grid; place-content: center; min-height: 336px; }
+  body.is-empty .peer-grid,
+  body.is-empty .transfer-list { display: none; }
+  .empty-art { margin: 0 auto 16px; width: 232px; height: 120px; }
+  .empty h3 { margin: 0 0 6px; font-size: 15.5px; font-weight: 640; }
+  .empty p { margin: 0 auto; max-width: 400px; font-size: 12.5px; color: var(--muted); line-height: 1.65; }
+  .tips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+  .tip {
+    font-size: 11.5px; color: var(--text-2);
+    background: var(--surface-2); border: 1px solid var(--line);
+    padding: 5px 10px; border-radius: 999px;
+  }
+
+  /* ---------- manual ---------- */
+  .manual {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px auto;
+    gap: 8px;
+    padding: 16px 22px 20px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  @media (max-width: 560px) { .manual { grid-template-columns: 1fr; } }
+  .field {
+    display: flex; align-items: center; gap: 8px;
+    height: 40px; padding: 0 12px;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    transition: border-color 0.18s, box-shadow 0.18s;
+  }
+  .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field svg { color: var(--muted); flex: none; }
+  .field input {
+    flex: 1; min-width: 0;
+    border: 0; outline: 0; background: transparent;
+    font: inherit; font-size: 13px; color: var(--text);
+  }
+  .field input::placeholder { color: var(--muted); }
+
+  /* ---------- transfers ---------- */
+  .transfer-list { list-style: none; margin: 0; padding: 12px 14px 16px; }
+  .xfer {
+    position: relative;
+    padding: 14px;
+    border-radius: 15px;
+    transition: background 0.18s var(--ease);
+  }
+  .xfer:hover { background: var(--surface-2); }
+  .xfer + .xfer { border-top: 1px solid var(--line); border-radius: 15px; }
+  .xfer-top { display: flex; align-items: center; gap: 12px; }
+  .thumb {
+    width: 40px; height: 40px; flex: none;
+    border-radius: 12px;
+    display: grid; place-items: center;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.03em;
+    background: var(--accent-soft); color: var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  }
+  .thumb.ok { background: var(--ok-soft); color: var(--ok); }
+  .thumb.warn { background: var(--warn-soft); color: var(--warn); }
+  .thumb.err { background: var(--danger-soft); color: var(--danger); }
+  .thumb.gray { background: var(--surface-3); color: var(--muted); }
+  .xfer-name { min-width: 0; }
+  .xfer-name strong {
+    display: block; font-size: 13.5px; font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .xfer-name span { font-size: 11.5px; color: var(--muted); }
+  .xfer-side { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+  .chip {
+    font-size: 11px; font-weight: 650;
+    padding: 4px 9px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .chip.ok { background: var(--ok-soft); color: var(--ok); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.err { background: var(--danger-soft); color: var(--danger); }
+  .chip.gray { background: var(--surface-3); color: var(--muted); }
+  .xfer-act {
+    width: 26px; height: 26px; border-radius: 8px;
+    display: grid; place-items: center;
+    border: 1px solid transparent;
+    background: transparent; color: var(--muted);
+    cursor: pointer; opacity: 0;
+    transition: opacity 0.15s, background 0.15s, color 0.15s;
+  }
+  .xfer[data-state="active"] .xfer-act, .xfer[data-state="waiting"] .xfer-act { opacity: 0.55; }
+  .xfer:hover .xfer-act { opacity: 1; }
+  .xfer-act:hover { background: var(--danger-soft); color: var(--danger); }
+  .xfer-act:focus-visible { opacity: 1; }
+  .xfer.done .xfer-act:hover { background: var(--surface-3); color: var(--text-2); }
+  .bar {
+    margin-top: 11px; height: 6px; border-radius: 999px;
+    background: var(--surface-3); overflow: hidden;
+  }
+  .bar > i {
+    display: block; height: 100%; border-radius: 999px; position: relative;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    transition: width 0.6s var(--ease);
+  }
+  .bar > i::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    animation: shimmer 1.9s linear infinite;
+  }
+  .xfer.done .bar { display: none; }
+  .xfer.cancelled .bar > i { background: repeating-linear-gradient(90deg, var(--muted) 0 6px, transparent 6px 11px); opacity: 0.75; }
+  .xfer.cancelled .bar > i::after { content: none; }
+  @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  .xfer-foot {
+    display: flex; justify-content: space-between; gap: 10px;
+    margin-top: 8px;
+    font-size: 11.5px; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .xfer-foot .ok { color: var(--ok); font-weight: 600; }
+  .xfer-foot .err { color: var(--danger); }
+  .link-btn {
+    border: 0; background: transparent; padding: 0;
+    color: var(--accent); font-size: 11.5px; font-weight: 600;
+    cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+  }
+  .badge {
+    margin-left: auto;
+    font-size: 11px; font-weight: 650;
+    padding: 3.5px 9px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .badge.idle { background: var(--ok-soft); color: var(--ok); }
+
+  /* ---------- settings ---------- */
+  .settings-body { padding: 16px 22px 22px; display: grid; gap: 14px; }
+  .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .segmented {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 4px; padding: 4px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .segmented button {
+    border: 0; background: transparent;
+    padding: 7px 4px; border-radius: 8px;
+    font-size: 12px; color: var(--muted);
+    cursor: pointer;
+    transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+  }
+  .segmented button:hover { color: var(--text); }
+  .segmented button.on {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: var(--shadow-xs);
+  }
+  .path-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .path-field .field input { font-size: 12px; color: var(--text-2); }
+  .hint {
+    display: flex; gap: 9px;
+    font-size: 11.5px; line-height: 1.6; color: var(--muted);
+    padding: 11px 13px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .hint svg { flex: none; margin-top: 1px; color: var(--warn); }
+
+  .kv { display: grid; gap: 2px; padding: 12px 14px 16px; }
+  .kv-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 8px;
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--line);
+  }
+  .kv-row:last-child { border-bottom: 0; }
+  .kv-row span { color: var(--muted); }
+  .kv-row b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-2); }
+  .kv-row .copy {
+    border: 1px solid var(--line); background: var(--surface-2);
+    border-radius: 8px; padding: 3px 8px; font-size: 11px; color: var(--text-2);
+    cursor: pointer;
+  }
+  .kv-row .copy:hover { background: var(--surface-3); }
+  .side-hint { padding: 0 22px 20px; }
+
+  /* ---------- dialogs ---------- */
+  dialog {
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 0;
+    background: var(--surface);
+    color: var(--text);
+    width: min(480px, calc(100vw - 32px));
+    box-shadow: var(--shadow-lg);
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
+  dialog::backdrop { background: rgba(7, 12, 22, 0.55); backdrop-filter: blur(4px); }
+  .dlg-head { display: flex; align-items: flex-start; gap: 13px; padding: 24px 24px 0; }
+  .dlg-head .glyph {
+    width: 44px; height: 44px; border-radius: 14px; flex: none;
+    display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .dlg-head h3 { margin: 0 0 3px; font-size: 17px; letter-spacing: -0.015em; }
+  .dlg-head p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .dlg-body { padding: 18px 24px 0; }
+  .dlg-actions { display: flex; gap: 10px; justify-content: flex-end; padding: 20px 24px 24px; }
+  .dlg-actions .btn { min-width: 92px; }
+
+  .file-card {
+    display: flex; align-items: center; gap: 12px;
+    padding: 15px;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    background: var(--surface-2);
+  }
+  .file-card .thumb { width: 44px; height: 44px; }
+  .file-card strong { display: block; font-size: 14px; }
+  .file-card span { font-size: 12px; color: var(--muted); }
+
+  .target-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .target-chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 12px 7px 7px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    font-size: 12.5px; color: var(--text-2);
+    cursor: pointer;
+    transition: border-color 0.18s, background 0.18s;
+  }
+  .target-chip .mini {
+    width: 24px; height: 24px; border-radius: 8px;
+    display: grid; place-items: center;
+    background: var(--surface); border: 1px solid var(--line);
+  }
+  .target-chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+  .target-chip.on .mini { border-color: transparent; background: var(--accent); color: #fff; }
+
+  .dropzone {
+    display: grid; place-items: center; gap: 7px;
+    padding: 26px 18px;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: 17px;
+    color: var(--muted);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: border-color 0.18s, background 0.18s, color 0.18s;
+    text-align: center;
+  }
+  .dropzone:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .dropzone strong { color: var(--text); font-size: 13.5px; }
+
+  .file-chips { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+  .file-chips li {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .file-chips li span.sz { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .file-chips li .x {
+    border: 0; background: transparent; color: var(--muted);
+    cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1;
+  }
+
+  /* ---------- drop overlay ---------- */
+  .drop-overlay {
+    position: fixed; inset: 0; z-index: 70;
+    display: none;
+    background: radial-gradient(1100px 500px at 50% 110%, rgba(59, 91, 253, 0.14), transparent 70%), rgba(8, 13, 24, 0.26);
+    pointer-events: none;
+  }
+  .drop-overlay.on { display: block; }
+  .drop-banner {
+    position: absolute; bottom: 104px; left: 50%;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px;
+    padding: 16px 22px 16px 16px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(16px);
+    box-shadow: var(--shadow-lg);
+    white-space: nowrap;
+    animation: pop 0.2s var(--ease);
+  }
+  .drop-banner .big {
+    width: 44px; height: 44px; flex: none;
+    border-radius: 14px;
+    display: grid; place-items: center;
+    background: linear-gradient(140deg, var(--accent), var(--accent-2));
+    color: #fff;
+    box-shadow: 0 14px 26px -14px rgba(59, 91, 253, 0.9);
+  }
+  .drop-banner h2 { margin: 0 0 2px; font-size: 15px; letter-spacing: -0.01em; }
+  .drop-banner p { margin: 0; font-size: 12px; color: var(--muted); }
+  @media (max-width: 640px) {
+    .drop-banner { bottom: 90px; left: 12px; right: 12px; transform: none; white-space: normal; }
+  }
+
+  /* ---------- toast ---------- */
+  .toast-stack {
+    position: fixed; right: 28px; bottom: 28px; z-index: 50;
+    display: grid; gap: 8px; justify-items: end;
+  }
+  .toast {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-md);
+    font-size: 13px;
+    animation: toast-in 0.28s var(--ease);
+    max-width: 380px;
+  }
+  .toast.out { animation: toast-out 0.22s var(--ease) forwards; }
+  .toast .ok-dot { width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; }
+  .toast .warn-dot { width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; background: var(--danger-soft); color: var(--danger); flex: none; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes toast-out { to { opacity: 0; transform: translateY(6px); } }
+
+  /* ---------- preview toolbar ---------- */
+  .preview-bar {
+    position: fixed; left: 28px; bottom: 28px; z-index: 50;
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-md);
+    font-size: 12px;
+  }
+  .preview-bar b { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); padding: 0 8px 0 4px; }
+  .preview-bar button {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    border-radius: 9px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--text-2);
+  }
+  .preview-bar button:hover { background: var(--surface-3); color: var(--text); }
+  .preview-bar button.on { background: var(--accent); border-color: transparent; color: #fff; }
+  @media (max-width: 760px) { .preview-bar { left: 12px; right: 12px; bottom: 12px; flex-wrap: wrap; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="topline" id="topline"><i id="toplineBar"></i></div>
+
+<header class="appbar" id="appbar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 9h9l-3-3"/><path d="M17 15H8l3 3"/>
+      </svg>
+    </span>
+    <span class="brand-name">Lan<em>FT</em></span>
+  </div>
+  <div class="me">
+    <span class="avatar">L</span>
+    LHF2018
+    <span class="os">· Windows</span>
+  </div>
+  <div class="spacer"></div>
+  <span class="status"><i class="dot" id="statusDot"></i><span id="statusText">空闲</span></span>
+  <button class="icon-btn" id="themeBtn" title="切换主题" aria-label="切换主题">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/>
+    </svg>
+  </button>
+</header>
+
+<main class="shell">
+  <div class="col-main">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>附近设备</h2>
+        <span class="count" id="peerCount">2 台在线</span>
+        <span class="spacer"></span>
+        <span class="drag-note">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+          拖文件到这里即可发送
+        </span>
+        <button class="btn btn-ghost btn-sm" id="refreshBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>
+          </svg>
+          刷新
+        </button>
+      </div>
+
+      <div class="peer-grid">
+        <article class="peer-card" data-peer="mac" data-name="浩飞的 MacBook Pro">
+          <div class="peer-icon mac" aria-hidden="true">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/>
+            </svg>
+          </div>
+          <div class="peer-name"><span>浩飞的 MacBook Pro</span><span class="tag live">在线</span></div>
+          <div class="peer-sub">192.168.1.29 · 53317 · macOS</div>
+          <div class="peer-foot">
+            <button class="btn btn-primary btn-sm" data-send="mac">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              发送文件
+            </button>
+          </div>
+        </article>
+
+        <article class="peer-card" data-peer="iphone" data-name="小林的 iPhone">
+          <div class="peer-icon ios" aria-hidden="true">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M11 5h2"/>
+            </svg>
+          </div>
+          <div class="peer-name"><span>小林的 iPhone</span><span class="tag">手动</span></div>
+          <div class="peer-sub">192.168.1.44 · 53317 · iOS</div>
+          <div class="peer-foot">
+            <button class="btn btn-primary btn-sm" data-send="iphone">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              发送文件
+            </button>
+          </div>
+        </article>
+      </div>
+
+      <div class="empty peers">
+        <svg class="empty-art" viewBox="0 0 240 120" fill="none" aria-hidden="true">
+          <ellipse cx="126" cy="62" rx="58" ry="42" fill="var(--accent-soft)"/>
+          <rect x="20" y="36" width="84" height="54" rx="10" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.6"/>
+          <rect x="29" y="45" width="66" height="36" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-opacity=".28" stroke-width="1.2"/>
+          <path d="M12 96h100" stroke="var(--line-strong)" stroke-width="1.6" stroke-linecap="round"/>
+          <rect x="160" y="28" width="44" height="68" rx="12" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.6"/>
+          <rect x="168" y="40" width="28" height="40" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-opacity=".22" stroke-width="1.2"/>
+          <circle cx="182" cy="86" r="2.4" fill="var(--accent)" fill-opacity=".45"/>
+          <path d="M106 62h6" stroke="var(--accent)" stroke-opacity=".45" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 5"/>
+          <path d="M152 62h6" stroke="var(--accent)" stroke-opacity=".45" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 5"/>
+          <circle cx="132" cy="62" r="17" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.4"/>
+          <path d="M124.5 63a11 11 0 0 1 15 0" stroke="var(--accent)" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/>
+          <path d="M128 67a6 6 0 0 1 8 0" stroke="var(--accent)" stroke-opacity=".75" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="132" cy="70.5" r="1.8" fill="var(--accent)"/>
+        </svg>
+        <h3>还没有发现设备</h3>
+        <p>让另一台设备也打开 LanFT，并确认两台设备连在同一个 Wi-Fi / 局域网里。</p>
+        <div class="tips">
+          <span class="tip">检查防火墙是否放行</span>
+          <span class="tip">关闭路由器 AP 隔离</span>
+          <span class="tip">或手动添加 IP</span>
+        </div>
+      </div>
+
+      <form class="manual" onsubmit="return false">
+        <label class="field">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
+          </svg>
+          <input type="text" placeholder="手动 IP，如 192.168.1.8" />
+        </label>
+        <label class="field">
+          <input type="text" value="53317" aria-label="端口" />
+        </label>
+        <button class="btn btn-soft" type="submit">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          添加
+        </button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>传输</h2>
+        <span class="badge" id="xferBadge">1 进行中</span>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost btn-sm" id="stopAllBtn" title="停止全部传输">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          全部停止
+        </button>
+      </div>
+
+      <ul class="transfer-list" id="transferList">
+        <li class="xfer" data-state="active">
+          <div class="xfer-top">
+            <div class="thumb">JPG</div>
+            <div class="xfer-name">
+              <strong>DSC_5954.jpg</strong>
+              <span>来自 浩飞的 MacBook Pro · 9.4 MB</span>
+            </div>
+            <div class="xfer-side">
+              <button class="xfer-act" data-act="stop" title="停止传输" aria-label="停止传输">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              </button>
+              <span class="chip">接收中 68%</span>
+            </div>
+          </div>
+          <div class="bar"><i style="width:68%"></i></div>
+          <div class="xfer-foot">
+            <span>6.4 MB / 9.4 MB</span>
+            <span>1.2 MB/s · 约 3 秒</span>
+          </div>
+        </li>
+
+        <li class="xfer" data-state="waiting">
+          <div class="xfer-top">
+            <div class="thumb warn">MP4</div>
+            <div class="xfer-name">
+              <strong>屏幕录制 2026-12-05.mp4</strong>
+              <span>发送到 小林的 iPhone · 128 MB</span>
+            </div>
+            <div class="xfer-side">
+              <button class="xfer-act" data-act="stop" title="取消发送" aria-label="取消发送">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+              <span class="chip warn">等待确认</span>
+            </div>
+          </div>
+          <div class="xfer-foot">
+            <span>已发送请求，等待对方点「接收」</span>
+            <span>约 5 分钟超时</span>
+          </div>
+        </li>
+
+        <li class="xfer cancelled" data-state="cancelled" data-size="512 MB">
+          <div class="xfer-top">
+            <div class="thumb gray">MOV</div>
+            <div class="xfer-name">
+              <strong>旅行合集.mov</strong>
+              <span>发送到 浩飞的 MacBook Pro · 512 MB</span>
+            </div>
+            <div class="xfer-side">
+              <span class="chip gray">已停止</span>
+            </div>
+          </div>
+          <div class="bar"><i style="width:23%"></i></div>
+          <div class="xfer-foot">
+            <span>已在 120 MB 处停止</span>
+            <button class="link-btn" data-act="retry">重新发送</button>
+          </div>
+        </li>
+
+        <li class="xfer done" data-state="done">
+          <div class="xfer-top">
+            <div class="thumb ok">PDF</div>
+            <div class="xfer-name">
+              <strong>合同扫描件.pdf</strong>
+              <span>来自 浩飞的 MacBook Pro · 2.1 MB</span>
+            </div>
+            <div class="xfer-side">
+              <button class="xfer-act" data-act="open" title="打开所在文件夹" aria-label="打开所在文件夹">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              </button>
+              <span class="chip ok">完成</span>
+            </div>
+          </div>
+          <div class="xfer-foot">
+            <span class="ok">已保存到 Downloads\LanFT</span>
+            <span>刚刚</span>
+          </div>
+        </li>
+      </ul>
+
+      <div class="empty" style="padding: 22px 22px 26px">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 10px; color: var(--muted)">
+          <path d="M3 13h4l2 3h6l2-3h4"/>
+          <path d="M5 5h14l2 8v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4z"/>
+        </svg>
+        <p style="margin:0 auto">还没有传输记录。选择附近设备中的一台，就可以开始发送了。</p>
+      </div>
+    </section>
+  </div>
+
+  <aside class="col-side">
+    <section class="panel">
+      <div class="panel-head"><h2>本机设置</h2></div>
+      <div class="settings-body">
+        <div>
+          <div class="label">显示名称</div>
+          <label class="field"><input type="text" value="LHF2018" /></label>
+        </div>
+        <div>
+          <div class="label">保存目录</div>
+          <div class="path-field">
+            <label class="field">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+              </svg>
+              <input type="text" value="C:\Users\Administrator\Downloads\LanFT" readonly />
+            </label>
+            <button class="btn btn-ghost" title="选择文件夹" aria-label="选择文件夹" style="width:42px;padding:0">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div>
+          <div class="label">接收文件时</div>
+          <div class="segmented" id="recvMode">
+            <button class="on" data-mode="ask">每次询问</button>
+            <button data-mode="trusted">仅信任设备</button>
+            <button data-mode="auto">全部接收</button>
+          </div>
+        </div>
+        <div class="hint">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 9v4"/><path d="M12 17h.01"/><circle cx="12" cy="12" r="9"/>
+          </svg>
+          <span>传输只在局域网内进行，不经过公网。默认每次接收都需要你确认。</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>连接信息</h2>
+        <span class="badge idle">在线</span>
+      </div>
+      <div class="kv">
+        <div class="kv-row"><span>局域网地址</span><span><b>192.168.1.10</b> <button class="copy" id="copyIp">复制</button></span></div>
+        <div class="kv-row"><span>传输端口</span><b>53317</b></div>
+        <div class="kv-row"><span>发现端口</span><b>53319</b></div>
+        <div class="kv-row"><span>本次在线</span><b>1 小时 12 分</b></div>
+      </div>
+      <div class="side-hint">
+        <div class="hint">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <span>关闭 LanFT 后广播与接收立即停止，不会在后台常驻。</span>
+        </div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<div class="drop-overlay" id="dropOverlay">
+  <div class="drop-banner">
+    <div class="big">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>
+      </svg>
+    </div>
+    <div>
+      <h2>松开即可发送</h2>
+      <p id="dropHint">默认发送到 浩飞的 MacBook Pro · 拖到设备卡片可指定目标</p>
+    </div>
+  </div>
+</div>
+
+<dialog id="recvDialog">
+  <div class="dlg-head">
+    <span class="glyph">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+    </span>
+    <div>
+      <h3>收到文件请求</h3>
+      <p>来自 浩飞的 MacBook Pro · 请确认后接收</p>
+    </div>
+  </div>
+  <div class="dlg-body">
+    <div class="file-card">
+      <div class="thumb">JPG</div>
+      <div>
+        <strong>DSC_5954.jpg</strong>
+        <span>9.4 MB · 将保存到 Downloads\LanFT</span>
+      </div>
+    </div>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn btn-ghost">拒绝</button>
+    <button class="btn btn-primary" autofocus>接收文件</button>
+  </div>
+</dialog>
+
+<dialog id="sendDialog">
+  <div class="dlg-head">
+    <span class="glyph">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+    </span>
+    <div>
+      <h3>发送文件</h3>
+      <p>对方确认后开始传输，不压缩、不限大小</p>
+    </div>
+  </div>
+  <div class="dlg-body">
+    <div class="label">发送到</div>
+    <div class="target-row" id="sendTargets">
+      <button class="target-chip on" data-peer="mac">
+        <span class="mini">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg>
+        </span>
+        浩飞的 MacBook Pro
+      </button>
+      <button class="target-chip" data-peer="iphone">
+        <span class="mini">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/></svg>
+        </span>
+        小林的 iPhone
+      </button>
+    </div>
+
+    <div class="label">文件</div>
+    <label class="dropzone" id="sendDrop">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v3a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-3"/><path d="M7 10l5-5 5 5"/><path d="M12 5v11"/>
+      </svg>
+      <strong id="sendDropText">点击选择文件，或拖到这里</strong>
+      <span>支持照片、视频和大文件</span>
+      <input type="file" id="fileInput" multiple hidden />
+    </label>
+    <ul class="file-chips" id="fileChips"></ul>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn btn-ghost" id="sendCancel">取消</button>
+    <button class="btn btn-primary" id="sendGo">发送</button>
+  </div>
+</dialog>
+
+<div class="toast-stack" id="toasts"></div>
+
+<div class="preview-bar">
+  <b>预览</b>
+  <button id="btnPeers" class="on">有设备</button>
+  <button id="btnEmpty">空状态</button>
+  <button id="btnRecv">接收弹窗</button>
+  <button id="btnSend">发送弹窗</button>
+  <button id="btnDrag">拖拽层</button>
+  <button id="btnTheme">深色</button>
+</div>
+
+<script>
+  var body = document.body;
+  var themeToggle = document.getElementById('btnTheme');
+  var toline = document.getElementById('topline');
+  var tolineBar = document.getElementById('toplineBar');
+  var transferList = document.getElementById('transferList');
+  var sendDialog = document.getElementById('sendDialog');
+  var pendingFiles = [];
+  var targetPeer = 'mac';
+
+  function setTheme(dark) {
+    body.classList.toggle('dark', dark);
+    themeToggle.textContent = dark ? '浅色' : '深色';
+  }
+  document.getElementById('themeBtn').addEventListener('click', function () {
+    setTheme(!body.classList.contains('dark'));
+  });
+  themeToggle.addEventListener('click', function () {
+    setTheme(!body.classList.contains('dark'));
+  });
+
+  /* ---------- global state chrome ---------- */
+  function refreshChrome() {
+    var active = document.querySelectorAll('.xfer[data-state="active"]').length;
+    var waiting = document.querySelectorAll('.xfer[data-state="waiting"]').length;
+    var badge = document.getElementById('xferBadge');
+    var stopAll = document.getElementById('stopAllBtn');
+    if (body.classList.contains('is-empty')) {
+      badge.textContent = '空闲';
+      badge.classList.add('idle');
+      document.getElementById('statusText').textContent = '发现中';
+      document.getElementById('statusDot').classList.remove('busy');
+      toline.classList.remove('on');
+      stopAll.style.display = 'none';
+      return;
+    }
+    if (active > 0) {
+      badge.textContent = active + ' 进行中';
+      badge.classList.remove('idle');
+      document.getElementById('statusText').textContent = '传输中';
+      document.getElementById('statusDot').classList.add('busy');
+      toline.classList.add('on');
+      tolineBar.style.width = '68%';
+      stopAll.style.display = '';
+    } else if (waiting > 0) {
+      badge.textContent = waiting + ' 等待确认';
+      badge.classList.remove('idle');
+      document.getElementById('statusText').textContent = '空闲';
+      document.getElementById('statusDot').classList.remove('busy');
+      toline.classList.remove('on');
+      stopAll.style.display = '';
+    } else {
+      badge.textContent = '空闲';
+      badge.classList.add('idle');
+      document.getElementById('statusText').textContent = '空闲';
+      document.getElementById('statusDot').classList.remove('busy');
+      toline.classList.remove('on');
+      stopAll.style.display = 'none';
+    }
+  }
+
+  /* ---------- toasts ---------- */
+  function toast(message, kind) {
+    var stack = document.getElementById('toasts');
+    var el = document.createElement('div');
+    el.className = 'toast';
+    var icon = kind === 'warn'
+      ? '<span class="warn-dot"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 7v6"/><path d="M12 17h.01"/></svg></span>'
+      : '<span class="ok-dot"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg></span>';
+    el.innerHTML = icon + '<span></span>';
+    el.lastChild.textContent = message;
+    stack.appendChild(el);
+    setTimeout(function () {
+      el.classList.add('out');
+      setTimeout(function () { el.remove(); }, 240);
+    }, 2600);
+  }
+
+  /* ---------- stop / retry / open ---------- */
+  function stopXfer(li) {
+    if (!li || li.dataset.state === 'cancelled' || li.dataset.state === 'done') return;
+    var wasWaiting = li.dataset.state === 'waiting';
+    li.dataset.state = 'cancelled';
+    li.classList.add('cancelled');
+    var chip = li.querySelector('.chip');
+    chip.className = 'chip gray';
+    chip.textContent = '已停止';
+    var act = li.querySelector('.xfer-act');
+    if (act) act.remove();
+    var bar = li.querySelector('.bar i');
+    if (bar) {
+      var w = bar.style.width;
+      bar.style.width = w;
+      bar.parentElement.style.opacity = '1';
+    }
+    var foot = li.querySelector('.xfer-foot');
+    if (foot) {
+      var m = wasWaiting ? '已取消发送请求' : '已停止传输';
+      foot.innerHTML = '<span>' + m + '</span><button class="link-btn" data-act="retry">重新发送</button>';
+    }
+    refreshChrome();
+    toast('已停止：' + li.querySelector('.xfer-name strong').textContent, 'warn');
+  }
+
+  transferList.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    var li = btn.closest('.xfer');
+    var act = btn.dataset.act;
+    if (act === 'stop') stopXfer(li);
+    if (act === 'retry') {
+      li.dataset.state = 'active';
+      li.classList.remove('cancelled');
+      var chip = li.querySelector('.chip');
+      chip.className = 'chip';
+      chip.textContent = '准备中';
+      var side = li.querySelector('.xfer-side');
+      if (side && !side.querySelector('.xfer-act')) {
+        var stopBtn = document.createElement('button');
+        stopBtn.className = 'xfer-act';
+        stopBtn.dataset.act = 'stop';
+        stopBtn.title = '停止传输';
+        stopBtn.setAttribute('aria-label', '停止传输');
+        stopBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+        side.insertBefore(stopBtn, chip);
+      }
+      var bar = li.querySelector('.bar i');
+      if (bar) bar.style.width = '6%';
+      var foot = li.querySelector('.xfer-foot');
+      var total = li.dataset.size || '—';
+      if (foot) foot.innerHTML = '<span>0 B / ' + total + '</span><span>重新建立连接…</span>';
+      refreshChrome();
+      toast('正在重新发送…');
+      setTimeout(function () {
+        chip.textContent = '发送中 12%';
+        if (bar) bar.style.width = '12%';
+        refreshChrome();
+      }, 900);
+    }
+    if (act === 'open') toast('已在资源管理器中打开 Downloads\\LanFT');
+  });
+
+  document.getElementById('stopAllBtn').addEventListener('click', function () {
+    var active = document.querySelectorAll('.xfer[data-state="active"], .xfer[data-state="waiting"]');
+    if (!active.length) return;
+    for (var i = 0; i < active.length; i++) stopXfer(active[i]);
+    toast('已停止全部 ' + active.length + ' 个传输', 'warn');
+  });
+
+  /* ---------- device drop ---------- */
+  var dragDepth = 0;
+  var overlay = document.getElementById('dropOverlay');
+
+  function showOverlay() { overlay.classList.add('on'); }
+  function hideOverlay() { overlay.classList.remove('on'); dragDepth = 0; }
+
+  document.addEventListener('dragenter', function (e) {
+    if (!e.dataTransfer || Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') < 0) return;
+    dragDepth++;
+    showOverlay();
+  });
+  document.addEventListener('dragover', function (e) {
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    e.preventDefault();
+  });
+  document.addEventListener('dragleave', function () {
+    if (dragDepth > 0) dragDepth--;
+    if (dragDepth <= 0) hideOverlay();
+  });
+  document.addEventListener('dragend', hideOverlay);
+  window.addEventListener('blur', hideOverlay);
+  document.addEventListener('drop', function (e) {
+    if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    hideOverlay();
+    openSend('mac', Array.prototype.slice.call(e.dataTransfer.files));
+  });
+
+  var cards = document.querySelectorAll('.peer-card');
+  for (var c = 0; c < cards.length; c++) {
+    (function (card) {
+      card.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        card.classList.add('drop-target');
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        document.getElementById('dropHint').textContent = '松开将发送到 ' + card.dataset.name;
+      });
+      card.addEventListener('dragleave', function () {
+        card.classList.remove('drop-target');
+        document.getElementById('dropHint').textContent = '默认发送到 浩飞的 MacBook Pro · 拖到设备卡片可指定目标';
+      });
+      card.addEventListener('drop', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        card.classList.remove('drop-target');
+        hideOverlay();
+        if (e.dataTransfer && e.dataTransfer.files.length) {
+          openSend(card.dataset.peer, Array.prototype.slice.call(e.dataTransfer.files));
+        }
+      });
+    })(cards[c]);
+  }
+
+  // The banner is display-only (pointer-events: none), so drops reach the page
+  // or a device card underneath.
+
+  /* ---------- send dialog ---------- */
+  function fmt(n) {
+    if (!n && n !== 0) return '—';
+    var u = ['B', 'KB', 'MB', 'GB'];
+    var i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i === 0 ? n : n.toFixed(1)) + ' ' + u[i];
+  }
+
+  function renderFiles() {
+    var ul = document.getElementById('fileChips');
+    ul.innerHTML = '';
+    for (var i = 0; i < pendingFiles.length; i++) {
+      (function (f, index) {
+        var li = document.createElement('li');
+        li.innerHTML = '<span class="nm"></span><span class="sz"></span><button class="x" aria-label="移除">×</button>';
+        li.querySelector('.nm').textContent = f.name;
+        li.querySelector('.sz').textContent = fmt(f.size);
+        li.querySelector('.x').addEventListener('click', function () {
+          pendingFiles.splice(index, 1);
+          renderFiles();
+        });
+        ul.appendChild(li);
+      })(pendingFiles[i], i);
+    }
+    document.getElementById('sendDropText').textContent = pendingFiles.length
+      ? '继续添加文件…'
+      : '点击选择文件，或拖到这里';
+    document.getElementById('sendGo').disabled = pendingFiles.length === 0;
+    document.getElementById('sendGo').style.opacity = pendingFiles.length ? '' : '0.5';
+  }
+
+  function setTarget(peer) {
+    targetPeer = peer;
+    var chips = document.querySelectorAll('#sendTargets .target-chip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].classList.toggle('on', chips[i].dataset.peer === peer);
+    }
+  }
+
+  function openSend(peer, files) {
+    setTarget(peer);
+    pendingFiles = files ? files.slice() : [];
+    renderFiles();
+    if (!sendDialog.open) sendDialog.showModal();
+  }
+  document.getElementById('fileInput').addEventListener('change', function (e) {
+    pendingFiles = pendingFiles.concat(Array.prototype.slice.call(e.target.files));
+    e.target.value = '';
+    renderFiles();
+  });
+  document.getElementById('sendCancel').addEventListener('click', function () {
+    sendDialog.close();
+    pendingFiles = [];
+  });
+  var sendChips = document.querySelectorAll('#sendTargets .target-chip');
+  for (var s = 0; s < sendChips.length; s++) {
+    (function (chip) {
+      chip.addEventListener('click', function () { setTarget(chip.dataset.peer); });
+    })(sendChips[s]);
+  }
+
+  function addTransferRow(file, peer) {
+    var li = document.createElement('li');
+    li.className = 'xfer';
+    li.dataset.state = 'waiting';
+    var ext = (file.name.split('.').pop() || '').toUpperCase().slice(0, 4);
+    var peerName = peer === 'iphone' ? '小林的 iPhone' : '浩飞的 MacBook Pro';
+    li.innerHTML =
+      '<div class="xfer-top">' +
+        '<div class="thumb warn"></div>' +
+        '<div class="xfer-name"><strong></strong><span></span></div>' +
+        '<div class="xfer-side">' +
+          '<button class="xfer-act" data-act="stop" title="取消发送" aria-label="取消发送">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+          '</button>' +
+          '<span class="chip warn">等待确认</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="xfer-foot"><span></span><span>等待对方接收</span></div>';
+    li.querySelector('.thumb').textContent = ext || 'FILE';
+    li.querySelector('.xfer-name strong').textContent = file.name;
+    li.querySelector('.xfer-name span').textContent = '发送到 ' + peerName + ' · ' + fmt(file.size);
+    li.querySelector('.xfer-foot span').textContent = '已发送请求，等待对方点「接收」';
+    transferList.insertBefore(li, transferList.firstChild);
+  }
+
+  document.getElementById('sendGo').addEventListener('click', function () {
+    if (!pendingFiles.length) return;
+    for (var i = 0; i < pendingFiles.length; i++) addTransferRow(pendingFiles[i], targetPeer);
+    var n = pendingFiles.length;
+    sendDialog.close();
+    pendingFiles = [];
+    renderFiles();
+    refreshChrome();
+    toast(n > 1 ? ('已发送 ' + n + ' 个文件请求') : '已发送文件请求，等待对方确认');
+  });
+
+  var sendButtons = document.querySelectorAll('[data-send]');
+  for (var b = 0; b < sendButtons.length; b++) {
+    (function (btn) {
+      btn.addEventListener('click', function () { openSend(btn.dataset.send, []); });
+    })(sendButtons[b]);
+  }
+
+  /* ---------- settings bits ---------- */
+  var modes = document.querySelectorAll('#recvMode button');
+  for (var m = 0; m < modes.length; m++) {
+    (function (btn) {
+      btn.addEventListener('click', function () {
+        for (var k = 0; k < modes.length; k++) modes[k].classList.remove('on');
+        btn.classList.add('on');
+        var labels = { ask: '接收前仍然会逐个询问', trusted: '信任设备将自动接收', auto: '所有设备发来的文件都会自动保存' };
+        toast(labels[btn.dataset.mode]);
+      });
+    })(modes[m]);
+  }
+  document.getElementById('copyIp').addEventListener('click', function () {
+    var text = '192.168.1.10';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text);
+      toast('已复制局域网地址 ' + text);
+    } else {
+      toast('局域网地址：' + text);
+    }
+  });
+  document.getElementById('refreshBtn').addEventListener('click', function () {
+    toast('已刷新附近设备');
+  });
+
+  /* ---------- preview toggles ---------- */
+  document.getElementById('btnPeers').addEventListener('click', function () {
+    body.classList.remove('is-empty');
+    this.classList.add('on');
+    document.getElementById('btnEmpty').classList.remove('on');
+    document.getElementById('peerCount').textContent = '2 台在线';
+    refreshChrome();
+  });
+  document.getElementById('btnEmpty').addEventListener('click', function () {
+    body.classList.add('is-empty');
+    this.classList.add('on');
+    document.getElementById('btnPeers').classList.remove('on');
+    document.getElementById('peerCount').textContent = '0 台在线';
+  });
+  document.getElementById('btnRecv').addEventListener('click', function () {
+    document.getElementById('recvDialog').showModal();
+  });
+  document.getElementById('btnSend').addEventListener('click', function () {
+    openSend('mac', []);
+  });
+
+  document.getElementById('btnDrag').addEventListener('click', function () {
+    overlay.classList.toggle('on');
+  });
+
+  /* ---------- misc ---------- */
+  window.addEventListener('scroll', function () {
+    document.getElementById('appbar').classList.toggle('scrolled', window.scrollY > 4);
+  }, { passive: true });
+
+  var params = location.search;
+  if (params.indexOf('theme=dark') >= 0) setTheme(true);
+  if (params.indexOf('state=empty') >= 0) document.getElementById('btnEmpty').click();
+  if (params.indexOf('dialog=recv') >= 0) document.getElementById('recvDialog').showModal();
+  if (params.indexOf('dialog=send') >= 0) openSend('mac', []);
+  if (params.indexOf('drag=1') >= 0) overlay.classList.add('on');
+  refreshChrome();
+</script>
+</body>
+</html>
