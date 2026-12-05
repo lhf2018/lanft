@@ -75,10 +75,16 @@ Windows Agent 与后续 iOS 等客户端必须对齐本契约。变更需升 `ve
 
 ```json
 {
-  "status": "pending|accepted|rejected|expired|receiving|done|failed",
+  "status": "pending|accepted|rejected|expired|receiving|done|failed|cancelled",
   "token": "<仅 status 为 accepted/receiving 时出现>"
 }
 ```
+
+### `POST /v1/offer/{offerId}/cancel`
+
+发送方撤销请求或中断进行中的上传时调用。接收方把该 offer 落为 `cancelled`、清除 token，如果正在写盘则中断并删除 `.part`。
+
+成功：`{ "ok": true }`。
 
 ### `PUT /v1/blob`
 
@@ -89,7 +95,9 @@ Windows Agent 与后续 iOS 等客户端必须对齐本契约。变更需升 `ve
 
 Body：文件**原始字节**（禁止压缩 / Content-Encoding）。
 
-成功：`{ "ok": true }`。大小不符或 token 无效则 4xx，接收方删除不完整文件。
+成功：`{ "ok": true }`。接收方先写入 `<最终文件名>.part`，校验通过后原子改名为最终文件。
+
+大小不符、token 无效或传输被停止则 4xx，接收方删除 `.part`。
 
 ## 本机控制 API（`:53318`，仅 localhost）
 
@@ -102,6 +110,8 @@ Body：文件**原始字节**（禁止压缩 / Content-Encoding）。
 | POST | `/api/send` | `multipart/form-data`：`peerId` + `file` |
 | POST | `/api/inbox/{offerId}/accept` | 同意入站，生成 token |
 | POST | `/api/inbox/{offerId}/reject` | 拒绝 |
+| POST | `/api/transfers/{offerId}/cancel` | 停止传输；接收端删除 `.part`，发送端中断上传并通知对端 |
+| POST | `/api/transfers/{offerId}/retry` | 重试失败或已停止的**发送**记录（保留本地临时源文件时可用） |
 
 静态 UI 由同一端口的 `/` 提供（嵌入 `webdist`）。
 

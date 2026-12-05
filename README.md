@@ -18,9 +18,10 @@
 ## 特性（一期）
 
 - 启动后自动打开本机 UI，扫描附近已开启的 LanFT
-- 选设备 → 选文件发送；对方弹窗确认后才落盘
-- 进度条与传输状态；保存目录可用系统文件夹选择器
-- 发现失败时可手动填 IP
+- 选设备 → 选文件发送（支持多文件、拖拽、粘贴）；对方弹窗确认后才落盘
+- 进度条、速度与状态；可停止传输，失败/已停止可重试
+- 深色 / 浅色主题、命令面板（Ctrl K）、传输详情抽屉
+- 保存目录可用系统文件夹选择器，发现失败时可手动填 IP
 - 退出进程即停止广播与接收
 
 **安全说明**：适合家庭/办公室可信局域网。收文件必须人工确认；传输使用短时 token。不做端到端加密，不建议在不可信公共 Wi‑Fi 使用。
@@ -52,28 +53,39 @@ Copy-Item -Recurse -Force ..\web\dist\* .\webdist\
 go build -o lanft.exe .
 ```
 
-### 2. 启动
+### 2. 一键启动（推荐）
+
+双击仓库根目录的 **`start-lanft.cmd`**；或在终端里：
+
+```powershell
+.\start-lanft.cmd            # 启动（已在运行则复用，直接打开界面）
+.\start-lanft.cmd -Restart   # 重启：先停再启
+.\start-lanft.cmd -Stop      # 只停止
+```
+
+脚本以**隐藏窗口**在后台拉起 `agent\lanft.exe`，所以**关掉终端不影响传输**；日志在 `agent\lanft.log`（换端口时是 `agent\lanft-<端口>.log`）。界面：http://127.0.0.1:53318/
+
+也可以直接跑 exe（占用当前终端，关掉窗口即停止）：
 
 ```powershell
 .\agent\lanft.exe
 ```
 
-浏览器会打开：http://127.0.0.1:53318/
-
-常用参数：
+常用参数（`start-lanft.cmd` 传同名大写参数，两者等价）：
 
 | 参数 | 默认 | 说明 |
 |------|------|------|
-| `-name` | 主机名 | 显示名称 |
-| `-save-dir` | `下载\LanFT` | 默认保存目录 |
-| `-no-open` | 关 | 不自动打开浏览器 |
-| `-transfer-port` | 53317 | 对端传文件端口 |
-| `-local-port` | 53318 | 本机 UI 端口 |
-| `-discovery-port` | 53319 | UDP 发现端口 |
+| `-name` / `-Name` | 主机名 | 显示名称 |
+| `-save-dir` / `-SaveDir` | `下载\LanFT` | 保存目录 |
+| `-no-open` / `-NoOpen` | 关 | 不自动打开浏览器 |
+| `-transfer-port` / `-TransferPort` | 53317 | 对端传文件端口 |
+| `-local-port` / `-LocalPort` | 53318 | 本机 UI 端口 |
+| `-discovery-port` / `-DiscoveryPort` | 53319 | UDP 发现端口 |
+| `-Build` | 关 | 启动前重新编译（改过源码时用） |
 
 ### 3. 两台电脑互传
 
-1. 两边都运行 `lanft.exe`
+1. 两边都用 `start-lanft.cmd` 启动
 2. 网络配置文件设为「专用」，防火墙放行下表端口
 3. 在「附近设备」点对方 →「发送文件」；对方点「接收」
 4. 若列表为空：用「手动添加 IP」（对方局域网 IP + `53317`）
@@ -83,8 +95,8 @@ go build -o lanft.exe .
 端口不能冲突，例如：
 
 ```powershell
-.\lanft.exe -name Alpha -no-open
-.\lanft.exe -name Beta -no-open -transfer-port 53417 -local-port 53418 -discovery-port 53419
+.\start-lanft.cmd -Name Alpha -NoOpen
+.\start-lanft.cmd -Name Beta -NoOpen -TransferPort 53417 -LocalPort 53418 -DiscoveryPort 53419
 ```
 
 在 Alpha 的 UI（53318）手动添加 `127.0.0.1:53417`。
@@ -125,10 +137,12 @@ macOS 与 Windows 复用 `web/dist`，界面与交互保持一致。更多说明
 ```
 lanft/
 ├── agent/           # Go 节点（发现 + 传输 + 托管 UI）
+├── desktop/         # macOS 桌面壳（复用同一 Web UI）
 ├── web/dist/        # 前端静态页（构建时复制到 agent/webdist）
 ├── shared/proto/    # 跨端协议说明
 ├── docs/            # 设计与使用文档
-└── scripts/         # 构建脚本
+├── scripts/         # 编译 / 启动脚本
+└── start-lanft.cmd  # Windows 一键启动（双击）
 ```
 
 ---

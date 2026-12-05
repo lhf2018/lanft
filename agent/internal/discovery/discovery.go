@@ -90,6 +90,12 @@ func (r *Registry) AddManual(host string, port int) *Peer {
 	return &p
 }
 
+func (r *Registry) Remove(id string) {
+	r.mu.Lock()
+	delete(r.peers, id)
+	r.mu.Unlock()
+}
+
 func (r *Registry) Get(id string) (*Peer, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

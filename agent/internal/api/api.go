@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -45,6 +46,7 @@ func (a *App) LocalMux() http.Handler {
 	mux.HandleFunc("/api/pick-dir", a.handlePickDir)
 	mux.HandleFunc("/api/peers/manual", a.handleManualPeer)
 	mux.HandleFunc("/api/send", a.handleSend)
+	mux.HandleFunc("/api/transfers/", a.handleTransferAction)
 	mux.HandleFunc("/api/inbox/", a.handleInboxAction)
 	mux.HandleFunc("/api/hint", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"hint": platform.FirewallHint()})
@@ -107,6 +109,23 @@ func (a *App) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && strings.HasSuffix(id, "/cancel") {
+		id = strings.TrimSuffix(id, "/cancel")
+		if id == "" {
+			http.NotFound(w, r)
+			return
+		}
+		if err := a.Xfer.CancelIncoming(id); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
 	o, ok := a.Xfer.GetOffer(id)
 	if !ok {
 		http.Error(w, "not found", http.StatusNotFound)
@@ -136,17 +155,26 @@ func (a *App) handleBlob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	f, err := os.Create(path)
+
+	// Write to a .part file so a stopped or failed transfer never leaves a
+	// truncated file with the final name.
+	partPath := path + ".part"
+	f, err := os.Create(partPath)
 	if err != nil {
 		a.Xfer.FinishReceive(o.OfferID, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	defer f.Close()
+
+	ctx, cancel := context.WithCancel(r.Context())
+	a.Xfer.RegisterCancel(o.OfferID, cancel)
+	defer a.Xfer.ClearCancel(o.OfferID)
+	defer cancel()
+	stopClose := context.AfterFunc(ctx, func() { _ = r.Body.Close() })
+	defer stopClose()
 
 	var written int64
-	start := time.Now()
-	last := start
+	last := time.Now()
 	var window int64
 	cw := &transfer.CountingWriter{W: f, OnWrite: func(n int) {
 		written += int64(n)
@@ -160,17 +188,37 @@ func (a *App) handleBlob(w http.ResponseWriter, r *http.Request) {
 		}
 	}}
 
-	limited := io.LimitReader(r.Body, o.Size)
+	limited := io.LimitReader(&transfer.ContextReader{Ctx: ctx, R: r.Body}, o.Size)
 	n, err := io.Copy(cw, limited)
 	if err != nil {
+		_ = f.Close()
+		_ = os.Remove(partPath)
 		a.Xfer.FinishReceive(o.OfferID, err)
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		msg := err.Error()
+		if st, ok := a.Xfer.GetOffer(o.OfferID); ok && st.Status == transfer.StatusCancelled {
+			msg = "传输已停止"
+		}
+		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
 	if n != o.Size {
 		err = fmt.Errorf("大小不匹配: got %d want %d", n, o.Size)
+		_ = f.Close()
+		_ = os.Remove(partPath)
 		a.Xfer.FinishReceive(o.OfferID, err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(partPath)
+		a.Xfer.FinishReceive(o.OfferID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := os.Rename(partPath, path); err != nil {
+		_ = os.Remove(partPath)
+		a.Xfer.FinishReceive(o.OfferID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	a.Xfer.WriteProgress(o.OfferID, n, 0)
@@ -181,10 +229,12 @@ func (a *App) handleBlob(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"me": map[string]any{
-			"id":       a.DeviceID,
-			"name":     a.DeviceName,
-			"platform": a.Platform,
-			"port":     a.PeerPort,
+			"id":            a.DeviceID,
+			"name":          a.DeviceName,
+			"platform":      a.Platform,
+			"port":          a.PeerPort,
+			"ip":            localIPv4(),
+			"discoveryPort": config.DiscoveryPort,
 		},
 		"peers":     a.Reg.List(),
 		"inbox":     a.Xfer.InboxPending(),
@@ -268,6 +318,7 @@ func (a *App) handleManualPeer(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Get(fmt.Sprintf("http://%s/v1/device", net.JoinHostPort(host, fmt.Sprintf("%d", port))))
 	p := a.Reg.AddManual(host, port)
+	manualID := p.ID
 	if err == nil && resp != nil {
 		defer resp.Body.Close()
 		var dev struct {
@@ -288,6 +339,9 @@ func (a *App) handleManualPeer(w http.ResponseWriter, r *http.Request) {
 			if peer, ok := a.Reg.Get(dev.ID); ok {
 				p = peer
 			}
+			if manualID != dev.ID {
+				a.Reg.Remove(manualID)
+			}
 		}
 	}
 	writeJSON(w, map[string]any{"ok": true, "peer": p})
@@ -302,7 +356,10 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请选择文件（multipart）", http.StatusBadRequest)
 		return
 	}
-	peerID := r.FormValue("peerId")
+	peerID := r.FormValue("peer")
+	if peerID == "" {
+		peerID = r.FormValue("peerId")
+	}
 	peer, ok := a.Reg.Get(peerID)
 	if !ok {
 		http.Error(w, "找不到设备", http.StatusNotFound)
@@ -353,17 +410,26 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 		PeerHost:  peer.Host,
 		PeerPort:  peer.Port,
 		PeerID:    peer.ID,
+		PeerName:  peer.Name,
 		LocalPath: tmpPath,
 	}
 	a.Xfer.TrackOutbound(o)
+	ctx, cancel := context.WithCancel(context.Background())
+	a.Xfer.RegisterCancel(offerID, cancel)
 	go func() {
-		defer os.Remove(tmpPath)
-		a.runSend(o, peer)
+		defer a.Xfer.ClearCancel(offerID)
+		a.runSend(ctx, o, peer)
+		if st, ok := a.Xfer.GetOffer(offerID); ok && (st.Status == transfer.StatusDone || st.Status == transfer.StatusRejected || st.Status == transfer.StatusExpired) {
+			_ = os.Remove(tmpPath)
+		}
 	}()
 	writeJSON(w, map[string]any{"ok": true, "offerId": offerID})
 }
 
-func (a *App) runSend(o *transfer.Offer, peer *discovery.Peer) {
+func (a *App) runSend(ctx context.Context, o *transfer.Offer, peer *discovery.Peer) {
+	if ctx.Err() != nil {
+		return
+	}
 	base := fmt.Sprintf("http://%s", net.JoinHostPort(peer.Host, fmt.Sprintf("%d", peer.Port)))
 	client := &http.Client{Timeout: 0}
 	payload, _ := json.Marshal(map[string]any{
@@ -373,8 +439,17 @@ func (a *App) runSend(o *transfer.Offer, peer *discovery.Peer) {
 		"name":     o.Name,
 		"size":     o.Size,
 	})
-	resp, err := client.Post(base+"/v1/offer", "application/json", strings.NewReader(string(payload)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/offer", strings.NewReader(string(payload)))
 	if err != nil {
+		a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, err.Error())
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, "连不上对方，检查防火墙或改用手动 IP")
 		return
 	}
@@ -391,12 +466,24 @@ func (a *App) runSend(o *transfer.Offer, peer *discovery.Peer) {
 	if remoteID == "" {
 		remoteID = o.OfferID
 	}
+	a.Xfer.SetRemoteOfferID(o.OfferID, remoteID)
 
 	deadline := time.Now().Add(time.Duration(config.OfferTTL) * time.Second)
 	var token string
 	for time.Now().Before(deadline) {
-		st, err := client.Get(base + "/v1/offer/" + remoteID)
+		if ctx.Err() != nil {
+			return
+		}
+		pollReq, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/offer/"+remoteID, nil)
 		if err != nil {
+			a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, err.Error())
+			return
+		}
+		st, err := client.Do(pollReq)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, "等待确认时断线")
 			return
 		}
@@ -415,11 +502,18 @@ func (a *App) runSend(o *transfer.Offer, peer *discovery.Peer) {
 		case string(transfer.StatusExpired):
 			a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusExpired, 0, 0, "请求已过期")
 			return
+		case string(transfer.StatusCancelled):
+			a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusCancelled, 0, 0, "对方已停止")
+			return
 		}
 		if token != "" {
 			break
 		}
-		time.Sleep(400 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(400 * time.Millisecond):
+		}
 	}
 	if token == "" {
 		a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusExpired, 0, 0, "对方未确认，已超时")
@@ -435,6 +529,7 @@ func (a *App) runSend(o *transfer.Offer, peer *discovery.Peer) {
 
 	a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusSending, 0, 0, "")
 	pr, pw := io.Pipe()
+	defer pr.Close()
 	go func() {
 		defer pw.Close()
 		buf := make([]byte, 1<<20)
@@ -442,6 +537,12 @@ func (a *App) runSend(o *transfer.Offer, peer *discovery.Peer) {
 		last := time.Now()
 		var window int64
 		for {
+			select {
+			case <-ctx.Done():
+				_ = pw.CloseWithError(ctx.Err())
+				return
+			default:
+			}
 			n, err := f.Read(buf)
 			if n > 0 {
 				if _, werr := pw.Write(buf[:n]); werr != nil {
@@ -468,25 +569,124 @@ func (a *App) runSend(o *transfer.Offer, peer *discovery.Peer) {
 		}
 	}()
 
-	req, err := http.NewRequest(http.MethodPut, base+"/v1/blob", pr)
+	putReq, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/v1/blob", pr)
 	if err != nil {
 		a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, err.Error())
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.ContentLength = o.Size
-	putResp, err := client.Do(req)
+	putReq.Header.Set("Authorization", "Bearer "+token)
+	putReq.ContentLength = o.Size
+	putResp, err := client.Do(putReq)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, "传输失败："+err.Error())
 		return
 	}
 	defer putResp.Body.Close()
 	if putResp.StatusCode >= 300 {
 		b, _ := io.ReadAll(putResp.Body)
-		a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, "传输失败："+string(b))
+		if ctx.Err() != nil {
+			return
+		}
+		msg := strings.TrimSpace(string(b))
+		if strings.Contains(msg, "传输已停止") {
+			a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusCancelled, 0, 0, "对方已停止")
+			return
+		}
+		a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusFailed, 0, 0, "传输失败："+msg)
 		return
 	}
 	a.Xfer.UpdateOutbound(o.OfferID, transfer.StatusDone, o.Size, 0, "")
+}
+
+func (a *App) handleTransferAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/transfers/")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) != 2 {
+		http.NotFound(w, r)
+		return
+	}
+	id, action := parts[0], parts[1]
+	switch action {
+	case "cancel":
+		o, _ := a.Xfer.GetOffer(id)
+		if err := a.Xfer.Cancel(id); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if o != nil && o.Direction == "out" {
+			go a.notifyPeerCancel(o)
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	case "retry":
+		o, err := a.Xfer.PrepareRetry(id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		peer := &discovery.Peer{ID: o.PeerID, Host: o.PeerHost, Port: o.PeerPort}
+		ctx, cancel := context.WithCancel(context.Background())
+		a.Xfer.RegisterCancel(id, cancel)
+		go func() {
+			defer a.Xfer.ClearCancel(id)
+			a.runSend(ctx, o, peer)
+			if st, ok := a.Xfer.GetOffer(id); ok && (st.Status == transfer.StatusDone || st.Status == transfer.StatusRejected || st.Status == transfer.StatusExpired) {
+				_ = os.Remove(o.LocalPath)
+			}
+		}()
+		writeJSON(w, map[string]any{"ok": true, "offerId": id})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// notifyPeerCancel tells the receiver to drop its pending or running offer.
+func (a *App) notifyPeerCancel(o *transfer.Offer) {
+	if o.RemoteOfferID == "" || o.PeerHost == "" || o.PeerPort == 0 {
+		return
+	}
+	url := fmt.Sprintf("http://%s/v1/offer/%s/cancel", net.JoinHostPort(o.PeerHost, fmt.Sprintf("%d", o.PeerPort)), o.RemoteOfferID)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+}
+
+func localIPv4() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "127.0.0.1"
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, addr := range addrs {
+			ipnet, ok := addr.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip := ipnet.IP.To4()
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+				continue
+			}
+			return ip.String()
+		}
+	}
+	return "127.0.0.1"
 }
 
 func (a *App) handleInboxAction(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -19,42 +20,50 @@ import (
 type OfferStatus string
 
 const (
-	StatusPending  OfferStatus = "pending"
-	StatusAccepted OfferStatus = "accepted"
-	StatusRejected OfferStatus = "rejected"
-	StatusExpired  OfferStatus = "expired"
-	StatusDone     OfferStatus = "done"
-	StatusFailed   OfferStatus = "failed"
-	StatusSending  OfferStatus = "sending"
+	StatusPending   OfferStatus = "pending"
+	StatusAccepted  OfferStatus = "accepted"
+	StatusRejected  OfferStatus = "rejected"
+	StatusExpired   OfferStatus = "expired"
+	StatusDone      OfferStatus = "done"
+	StatusFailed    OfferStatus = "failed"
+	StatusSending   OfferStatus = "sending"
 	StatusReceiving OfferStatus = "receiving"
+	StatusCancelled OfferStatus = "cancelled"
 )
 
 type Offer struct {
-	OfferID   string      `json:"offerId"`
-	FromID    string      `json:"fromId"`
-	FromName  string      `json:"fromName"`
-	Name      string      `json:"name"`
-	Size      int64       `json:"size"`
-	Status    OfferStatus `json:"status"`
-	Token     string      `json:"token,omitempty"`
-	CreatedAt time.Time   `json:"createdAt"`
-	Direction string      `json:"direction"` // in | out
-	PeerHost  string      `json:"peerHost,omitempty"`
-	PeerPort  int         `json:"peerPort,omitempty"`
-	PeerID    string      `json:"peerId,omitempty"`
-	LocalPath string      `json:"localPath,omitempty"`
-	Error     string      `json:"error,omitempty"`
+	OfferID       string      `json:"offerId"`
+	FromID        string      `json:"fromId"`
+	FromName      string      `json:"fromName"`
+	Name          string      `json:"name"`
+	Size          int64       `json:"size"`
+	Status        OfferStatus `json:"status"`
+	Token         string      `json:"token,omitempty"`
+	CreatedAt     time.Time   `json:"createdAt"`
+	Direction     string      `json:"direction"` // in | out
+	PeerHost      string      `json:"peerHost,omitempty"`
+	PeerPort      int         `json:"peerPort,omitempty"`
+	PeerID        string      `json:"peerId,omitempty"`
+	PeerName      string      `json:"peerName,omitempty"`
+	RemoteOfferID string      `json:"remoteOfferId,omitempty"`
+	LocalPath     string      `json:"localPath,omitempty"`
+	Error         string      `json:"error,omitempty"`
 }
 
 type Progress struct {
-	OfferID    string      `json:"offerId"`
-	Name       string      `json:"name"`
-	Direction  string      `json:"direction"`
-	Status     OfferStatus `json:"status"`
-	Total      int64       `json:"total"`
-	Done       int64       `json:"done"`
-	BytesPerSec int64      `json:"bytesPerSec"`
-	Error      string      `json:"error,omitempty"`
+	OfferID     string      `json:"offerId"`
+	Name        string      `json:"name"`
+	Direction   string      `json:"direction"`
+	Status      OfferStatus `json:"status"`
+	Total       int64       `json:"total"`
+	Done        int64       `json:"done"`
+	BytesPerSec int64       `json:"bytesPerSec"`
+	Error       string      `json:"error,omitempty"`
+	PeerName    string      `json:"peerName,omitempty"`
+	PeerHost    string      `json:"peerHost,omitempty"`
+	PeerPort    int         `json:"peerPort,omitempty"`
+	LocalPath   string      `json:"localPath,omitempty"`
+	CreatedAt   time.Time   `json:"createdAt"`
 }
 
 type Manager struct {
@@ -63,6 +72,7 @@ type Manager struct {
 	outbound map[string]*Offer
 	tokens   map[string]string // token -> offerId
 	progress map[string]*Progress
+	cancels  map[string]context.CancelFunc
 	saveDir  string
 }
 
@@ -72,6 +82,7 @@ func NewManager(saveDir string) *Manager {
 		outbound: make(map[string]*Offer),
 		tokens:   make(map[string]string),
 		progress: make(map[string]*Progress),
+		cancels:  make(map[string]context.CancelFunc),
 		saveDir:  saveDir,
 	}
 }
@@ -224,6 +235,11 @@ func (m *Manager) BeginReceive(token string) (*Offer, string, error) {
 		Direction: "in",
 		Status:    StatusReceiving,
 		Total:     o.Size,
+		PeerName:  o.FromName,
+		PeerHost:  o.PeerHost,
+		PeerPort:  o.PeerPort,
+		LocalPath: path,
+		CreatedAt: o.CreatedAt,
 	}
 	cp := *o
 	return &cp, path, nil
@@ -232,7 +248,7 @@ func (m *Manager) BeginReceive(token string) (*Offer, string, error) {
 func (m *Manager) WriteProgress(offerID string, done int64, bps int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if p, ok := m.progress[offerID]; ok {
+	if p, ok := m.progress[offerID]; ok && p.Status != StatusCancelled {
 		p.Done = done
 		p.BytesPerSec = bps
 	}
@@ -246,11 +262,19 @@ func (m *Manager) FinishReceive(offerID string, err error) {
 		return
 	}
 	delete(m.tokens, o.Token)
+	if o.Status == StatusCancelled {
+		if p, ok := m.progress[offerID]; ok {
+			p.Status = StatusCancelled
+			p.BytesPerSec = 0
+		}
+		return
+	}
 	if err != nil {
 		o.Status = StatusFailed
 		o.Error = err.Error()
 		if p, ok := m.progress[offerID]; ok {
 			p.Status = StatusFailed
+			p.BytesPerSec = 0
 			p.Error = err.Error()
 		}
 		if o.LocalPath != "" {
@@ -262,6 +286,7 @@ func (m *Manager) FinishReceive(offerID string, err error) {
 	if p, ok := m.progress[offerID]; ok {
 		p.Status = StatusDone
 		p.Done = o.Size
+		p.BytesPerSec = 0
 	}
 }
 
@@ -274,6 +299,11 @@ func (m *Manager) TrackOutbound(o *Offer) {
 		Direction: "out",
 		Status:    o.Status,
 		Total:     o.Size,
+		PeerName:  o.PeerName,
+		PeerHost:  o.PeerHost,
+		PeerPort:  o.PeerPort,
+		LocalPath: o.LocalPath,
+		CreatedAt: o.CreatedAt,
 	}
 	m.mu.Unlock()
 }
@@ -282,15 +312,147 @@ func (m *Manager) UpdateOutbound(offerID string, status OfferStatus, done, bps i
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if o, ok := m.outbound[offerID]; ok {
+		if o.Status == StatusCancelled {
+			return
+		}
 		o.Status = status
 		o.Error = errMsg
 	}
 	if p, ok := m.progress[offerID]; ok {
+		if p.Status == StatusCancelled {
+			return
+		}
 		p.Status = status
 		p.Done = done
 		p.BytesPerSec = bps
 		p.Error = errMsg
 	}
+}
+
+// RegisterCancel stores a cancel function for an in-flight offer. Calling
+// Cancel runs it, which aborts the HTTP body copy or the peer upload.
+func (m *Manager) RegisterCancel(offerID string, cancel context.CancelFunc) {
+	m.mu.Lock()
+	m.cancels[offerID] = cancel
+	m.mu.Unlock()
+}
+
+func (m *Manager) ClearCancel(offerID string) {
+	m.mu.Lock()
+	delete(m.cancels, offerID)
+	m.mu.Unlock()
+}
+
+func (m *Manager) SetRemoteOfferID(offerID, remoteID string) {
+	m.mu.Lock()
+	if o, ok := m.outbound[offerID]; ok {
+		o.RemoteOfferID = remoteID
+	}
+	m.mu.Unlock()
+}
+
+// Cancel stops a pending or running transfer. Outbound source files are kept
+// so the user can retry; inbound partial files are removed by the blob handler.
+func (m *Manager) Cancel(offerID string) error {
+	m.mu.Lock()
+	var o *Offer
+	if v, ok := m.inbox[offerID]; ok {
+		o = v
+	} else if v, ok := m.outbound[offerID]; ok {
+		o = v
+	}
+	if o == nil {
+		m.mu.Unlock()
+		return errors.New("找不到传输")
+	}
+	switch o.Status {
+	case StatusPending, StatusAccepted, StatusSending, StatusReceiving:
+	default:
+		m.mu.Unlock()
+		return errors.New("传输已结束")
+	}
+	o.Status = StatusCancelled
+	o.Error = ""
+	if o.Token != "" {
+		delete(m.tokens, o.Token)
+	}
+	if p, ok := m.progress[offerID]; ok {
+		p.Status = StatusCancelled
+		p.BytesPerSec = 0
+		p.Error = ""
+	}
+	cancel := m.cancels[offerID]
+	delete(m.cancels, offerID)
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+// CancelIncoming stops an inbound offer, either when the local user cancels it
+// or when the sender tells us it aborted the request.
+func (m *Manager) CancelIncoming(offerID string) error {
+	m.mu.Lock()
+	o := m.inbox[offerID]
+	if o == nil {
+		m.mu.Unlock()
+		return errors.New("找不到请求")
+	}
+	switch o.Status {
+	case StatusPending, StatusAccepted, StatusSending, StatusReceiving:
+	default:
+		m.mu.Unlock()
+		return errors.New("请求已结束")
+	}
+	o.Status = StatusCancelled
+	o.Error = ""
+	if o.Token != "" {
+		delete(m.tokens, o.Token)
+	}
+	if p, ok := m.progress[offerID]; ok {
+		p.Status = StatusCancelled
+		p.BytesPerSec = 0
+		p.Error = ""
+	}
+	cancel := m.cancels[offerID]
+	delete(m.cancels, offerID)
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+// PrepareRetry resets a failed or cancelled outbound offer. The caller restarts
+// runSend with the retained local temp file.
+func (m *Manager) PrepareRetry(offerID string) (*Offer, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o := m.outbound[offerID]
+	if o == nil {
+		return nil, errors.New("找不到发送记录")
+	}
+	if o.Status != StatusFailed && o.Status != StatusCancelled {
+		return nil, errors.New("当前状态不可重试")
+	}
+	if o.LocalPath == "" {
+		return nil, errors.New("源文件已清理")
+	}
+	if _, err := os.Stat(o.LocalPath); err != nil {
+		return nil, errors.New("源文件已清理")
+	}
+	o.Status = StatusPending
+	o.Error = ""
+	o.RemoteOfferID = ""
+	if p, ok := m.progress[offerID]; ok {
+		p.Status = StatusPending
+		p.Done = 0
+		p.BytesPerSec = 0
+		p.Error = ""
+	}
+	cp := *o
+	return &cp, nil
 }
 
 func (m *Manager) InboxPending() []Offer {
@@ -351,4 +513,19 @@ func (c *CountingWriter) Write(p []byte) (int, error) {
 		c.OnWrite(n)
 	}
 	return n, err
+}
+
+// ContextReader aborts reads once the transfer is cancelled.
+type ContextReader struct {
+	Ctx context.Context
+	R   io.Reader
+}
+
+func (c *ContextReader) Read(p []byte) (int, error) {
+	select {
+	case <-c.Ctx.Done():
+		return 0, c.Ctx.Err()
+	default:
+	}
+	return c.R.Read(p)
 }
