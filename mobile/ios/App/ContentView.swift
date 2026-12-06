@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
@@ -9,24 +10,33 @@ struct ContentView: View {
     @State private var selectedPeer: Peer?
     @State private var selectedTransfer: TransferSnapshot?
     @State private var showFileImporter = false
+    @State private var showPhotoPicker = false
+    @State private var selectedMediaItems: [PhotosPickerItem] = []
     @State private var showPeerPicker = false
+    @State private var showSourcePicker = false
     @State private var showSettings = false
+    @State private var showManualPeer = false
 
     private var palette: LanFTPalette { LanFTPalette(light: lightMode) }
 
     var body: some View {
         ZStack {
             LanFTBackground()
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 18) {
-                    mobileHeader
-                    peersPanel
-                    transfersPanel
-                    statusFooter
+            GeometryReader { proxy in
+                let horizontalInset: CGFloat = proxy.size.width >= 390 ? 24 : 18
+                let contentWidth = min(max(0, proxy.size.width - horizontalInset * 2), 350)
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 18) {
+                        mobileHeader
+                        peersPanel
+                        transfersPanel
+                        statusFooter
+                    }
+                    .frame(width: contentWidth)
+                    .padding(.top, 12)
+                    .padding(.bottom, 36)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 30)
             }
         }
         .environment(\.lanftPalette, palette)
@@ -39,10 +49,25 @@ struct ContentView: View {
             }
             selectedPeer = nil
         }
+        .photosPicker(
+            isPresented: $showPhotoPicker,
+            selection: $selectedMediaItems,
+            maxSelectionCount: 30,
+            matching: .any(of: [.images, .videos])
+        )
+        .onChange(of: selectedMediaItems) { items in
+            guard !items.isEmpty else { return }
+            Task { await sendSelectedMedia(items) }
+        }
         .confirmationDialog("选择接收设备", isPresented: $showPeerPicker, titleVisibility: .visible) {
             ForEach(node.peers) { peer in Button(peer.name) { choose(peer) } }
             Button("取消", role: .cancel) {}
         } message: { Text("选择文件要发送到的设备") }
+        .confirmationDialog("选择发送内容", isPresented: $showSourcePicker, titleVisibility: .visible) {
+            Button("照片或视频") { showPhotoPicker = true }
+            Button("文件") { showFileImporter = true }
+            Button("取消", role: .cancel) { selectedPeer = nil }
+        } message: { Text("可以从相册多选照片和视频，也可以发送“文件”App 中的内容") }
         .sheet(isPresented: $showSettings) { SettingsView(node: node, lightMode: $lightMode).environment(\.lanftPalette, palette) }
         .sheet(item: $selectedTransfer) { transfer in TransferDetailView(transfer: transfer).environment(\.lanftPalette, palette).presentationDetents([.medium]) }
         .sheet(isPresented: incomingBinding) { IncomingOfferView(node: node).environment(\.lanftPalette, palette).presentationDetents([.height(330)]) }
@@ -50,54 +75,61 @@ struct ContentView: View {
     }
 
     private var mobileHeader: some View {
-        VStack(spacing: 13) {
-            ViewThatFits(in: .horizontal) {
-                headerRow(showWordmark: true, deviceWidth: 150)
-                headerRow(showWordmark: false, deviceWidth: 118)
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                brandMark
+                Text("LAN FT")
+                    .font(.system(size: 13, weight: .bold))
+                    .tracking(3)
+                    .foregroundStyle(palette.text)
+                Spacer(minLength: 8)
+                toolButton(lightMode ? "moon.fill" : "sun.max.fill") { withAnimation(.easeInOut(duration: 0.25)) { lightMode.toggle() } }
+                toolButton("gearshape") { showSettings = true }
             }
-            HStack(spacing: 11) {
+
+            HStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    Circle().fill(node.running ? palette.success : palette.muted).frame(width: 7, height: 7)
-                    Text(node.running ? "局域网共享中" : "服务已停止").font(.caption).foregroundStyle(palette.text2)
+                    Text(String(node.deviceName.prefix(1)).uppercased())
+                        .font(.caption.weight(.bold))
+                        .frame(width: 26, height: 26)
+                        .background(palette.accent.opacity(0.18), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(node.deviceName).font(.caption.weight(.semibold)).lineLimit(1)
+                        HStack(spacing: 5) {
+                            Circle().fill(node.running ? palette.success : palette.muted).frame(width: 6, height: 6)
+                            Text(node.running ? "局域网共享中" : "服务已停止").font(.caption2)
+                        }.foregroundStyle(palette.muted)
+                    }
                 }
-                Spacer()
-                Button { startTopSend() } label: { Label("选择文件", systemImage: "arrow.up.doc").padding(.horizontal, 5) }
-                    .buttonStyle(PrimaryButtonStyle())
+                .foregroundStyle(palette.text2)
+                .padding(.horizontal, 11)
+                .frame(height: 48)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.line))
+
+                Button { startTopSend() } label: {
+                    Image(systemName: "arrow.up.doc")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 50, height: 48)
+                }
+                .foregroundStyle(.white)
+                .background(palette.accentGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityLabel("选择文件")
             }
         }
-        .padding(.vertical, 8)
+        .padding(.top, 5)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
     }
 
-    private func headerRow(showWordmark: Bool, deviceWidth: CGFloat) -> some View {
-        HStack(spacing: showWordmark ? 10 : 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.accentGradient)
-                Image(systemName: "arrow.left.arrow.right").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-            }
-            .frame(width: 38, height: 38)
-            .shadow(color: palette.accent.opacity(0.35), radius: 12, y: 6)
-
-            if showWordmark {
-                Text("LAN FT").font(.system(size: 13, weight: .bold)).tracking(3).foregroundStyle(palette.text)
-            }
-
-            HStack(spacing: 7) {
-                Text(String(node.deviceName.prefix(1)).uppercased()).font(.caption.weight(.bold)).frame(width: 24, height: 24)
-                    .background(palette.accent.opacity(0.18), in: Circle())
-                Text(node.deviceName).font(.caption.weight(.medium)).lineLimit(1)
-            }
-            .foregroundStyle(palette.text2)
-            .padding(.leading, 5)
-            .padding(.trailing, 10)
-            .frame(maxWidth: deviceWidth)
-            .frame(height: 36)
-            .background(palette.surface, in: Capsule())
-            .overlay(Capsule().stroke(palette.line))
-
-            Spacer(minLength: 0)
-            toolButton(lightMode ? "moon.fill" : "sun.max.fill") { withAnimation(.easeInOut(duration: 0.25)) { lightMode.toggle() } }
-            toolButton("gearshape") { showSettings = true }
+    private var brandMark: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 11, style: .continuous).fill(palette.accentGradient)
+            Image(systemName: "arrow.left.arrow.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
         }
+        .frame(width: 36, height: 36)
+        .shadow(color: palette.accent.opacity(0.30), radius: 10, y: 5)
     }
 
     private func toolButton(_ icon: String, action: @escaping () -> Void) -> some View {
@@ -110,11 +142,11 @@ struct ContentView: View {
             VStack(spacing: 4) {
                 IndexedSectionHeader(index: "01", title: "附近设备", count: node.peers.count, actionTitle: "刷新", action: { Task { @MainActor in node.refresh() } })
                 if node.peers.isEmpty {
-                    VStack(spacing: 8) {
-                        RadarView(peers: node.peers).frame(height: 190)
-                        Text("附近还没有设备").font(.headline).foregroundStyle(palette.text)
-                        Text("检查防火墙、关闭 AP 隔离，或手动添加 IP").font(.caption).foregroundStyle(palette.muted).multilineTextAlignment(.center)
-                    }.padding(.vertical, 8)
+                    VStack(spacing: 7) {
+                        RadarView(peers: node.peers).frame(height: 132)
+                        Text("正在寻找附近设备").font(.subheadline.weight(.semibold)).foregroundStyle(palette.text)
+                        Text("请确保设备位于同一局域网").font(.caption).foregroundStyle(palette.muted)
+                    }.padding(.top, 2).padding(.bottom, 8)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(node.peers.enumerated()), id: \.element.id) { index, peer in
@@ -122,9 +154,24 @@ struct ContentView: View {
                             if index < node.peers.count - 1 { Divider().overlay(palette.line) }
                         }
                     }
-                    RadarView(peers: node.peers).frame(height: 180).padding(.vertical, 8)
                 }
-                manualPeerForm.padding(.top, 8)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) { showManualPeer.toggle() }
+                } label: {
+                    HStack {
+                        Label("手动添加设备", systemImage: "network")
+                        Spacer()
+                        Image(systemName: "chevron.down").rotationEffect(.degrees(showManualPeer ? 180 : 0))
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(palette.text2)
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.line))
+                }
+                .padding(.top, 8)
+                if showManualPeer { manualPeerForm.padding(.top, 5).transition(.opacity.combined(with: .move(edge: .top))) }
             }
         }
     }
@@ -149,10 +196,10 @@ struct ContentView: View {
             VStack(spacing: 5) {
                 IndexedSectionHeader(index: "02", title: "传输", count: node.transfers.count)
                 if node.transfers.isEmpty {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 9) {
                         Image(systemName: "arrow.up.arrow.down").font(.system(size: 25, weight: .light)).foregroundStyle(palette.muted)
                         Text("暂无传输").font(.subheadline).foregroundStyle(palette.muted)
-                    }.frame(maxWidth: .infinity).padding(.vertical, 40)
+                    }.frame(maxWidth: .infinity).padding(.vertical, 28)
                 } else {
                     ForEach(Array(node.transfers.enumerated()), id: \.element.id) { index, transfer in
                         TransferRow(transfer: transfer) { selectedTransfer = transfer }
@@ -164,28 +211,98 @@ struct ContentView: View {
     }
 
     private var statusFooter: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                Label(node.localAddress, systemImage: "iphone")
-                Spacer()
-                Text("TCP 53317"); Text("UDP 53319")
-            }
-            VStack(spacing: 7) {
-                Label(node.localAddress, systemImage: "iphone")
-                Text("TCP 53317  ·  UDP 53319")
-            }
-            .frame(maxWidth: .infinity)
+        VStack(spacing: 7) {
+            Label(node.localAddress, systemImage: "iphone")
+            Text("TCP 53317  ·  UDP 53319")
         }
-        .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(palette.muted).padding(.horizontal, 7)
+        .frame(maxWidth: .infinity)
+        .font(.system(size: 10.5, design: .monospaced))
+        .foregroundStyle(palette.muted)
+        .padding(.top, 2)
     }
 
     private func startTopSend() {
         guard !node.peers.isEmpty else { node.errorMessage = "暂未发现接收设备，请先手动添加 IP。"; return }
         if node.peers.count == 1, let peer = node.peers.first { choose(peer) } else { showPeerPicker = true }
     }
-    private func choose(_ peer: Peer) { selectedPeer = peer; showFileImporter = true }
+    private func choose(_ peer: Peer) {
+        selectedPeer = peer
+        showSourcePicker = true
+    }
+
+    @MainActor
+    private func sendSelectedMedia(_ items: [PhotosPickerItem]) async {
+        guard let peer = selectedPeer else {
+            selectedMediaItems = []
+            return
+        }
+
+        do {
+            var urls: [URL] = []
+            for item in items {
+                let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+                if isVideo, let media = try await item.loadTransferable(type: ImportedMovie.self) {
+                    urls.append(media.url)
+                } else if let media = try await item.loadTransferable(type: ImportedImage.self) {
+                    urls.append(media.url)
+                }
+            }
+
+            guard !urls.isEmpty else { throw MediaImportError.noReadableItems }
+            node.send(fileURLs: urls, to: peer)
+        } catch {
+            node.errorMessage = "读取照片或视频失败：\(error.localizedDescription)"
+        }
+
+        selectedMediaItems = []
+        selectedPeer = nil
+    }
     private var incomingBinding: Binding<Bool> { Binding(get: { node.pendingOffer != nil }, set: { _ in }) }
     private var errorBinding: Binding<Bool> { Binding(get: { node.errorMessage != nil }, set: { if !$0 { node.errorMessage = nil } }) }
+}
+
+private struct ImportedImage: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            ImportedImage(url: try MediaImportStorage.stage(received.file, fallbackExtension: "jpg"))
+        }
+    }
+}
+
+private struct ImportedMovie: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            ImportedMovie(url: try MediaImportStorage.stage(received.file, fallbackExtension: "mov"))
+        }
+    }
+}
+
+private enum MediaImportStorage {
+    static func stage(_ source: URL, fallbackExtension: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LanFT-Media", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileExtension = source.pathExtension.isEmpty ? fallbackExtension : source.pathExtension
+        let sourceName = source.deletingPathExtension().lastPathComponent
+        let baseName = sourceName.isEmpty ? "LanFT-Media" : sourceName
+        var destination = directory.appendingPathComponent(baseName).appendingPathExtension(fileExtension)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            destination = directory
+                .appendingPathComponent("\(baseName)-\(UUID().uuidString.prefix(8))")
+                .appendingPathExtension(fileExtension)
+        }
+        try FileManager.default.copyItem(at: source, to: destination)
+        return destination
+    }
+}
+
+private enum MediaImportError: LocalizedError {
+    case noReadableItems
+
+    var errorDescription: String? { "没有可读取的照片或视频" }
 }
 
 private struct RadarView: View {

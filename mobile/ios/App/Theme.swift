@@ -61,10 +61,12 @@ struct LanFTPanel<Content: View>: View {
     @Environment(\.lanftPalette) private var palette
     @ViewBuilder let content: Content
     var body: some View {
-        content.padding(18)
-            .background(LinearGradient(colors: [palette.surfaceStrong, palette.surface], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(palette.line))
-            .shadow(color: .black.opacity(palette.light ? 0.10 : 0.34), radius: 28, y: 16)
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(LinearGradient(colors: [palette.surfaceStrong, palette.surface], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(palette.line))
+            .shadow(color: .black.opacity(palette.light ? 0.07 : 0.22), radius: 16, y: 8)
     }
 }
 
