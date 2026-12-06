@@ -10,6 +10,7 @@
     files: [],
     sending: false,
     sendMode: "file",
+    lockedPeerId: null,
     detailId: null,
     inboxOfferId: null,
     inboxSaveDir: "",
@@ -860,6 +861,32 @@
     var box = $("sendTargets");
     var peers = (state.data && state.data.peers) || [];
     box.innerHTML = "";
+    var locked = null;
+    if (state.lockedPeerId) {
+      locked = peers.filter(function (p) { return p.id === state.lockedPeerId; })[0] || null;
+      if (!locked) state.lockedPeerId = null;
+    }
+    if (locked) {
+      state.selectedPeerId = locked.id;
+      var fixed = document.createElement("div");
+      fixed.className = "target-locked";
+      fixed.title = (locked.name || locked.host || "") + " · " + (locked.host || "") + ":" + (locked.port || "");
+      var fixedMini = document.createElement("span");
+      fixedMini.className = "mini";
+      fixedMini.innerHTML = deviceSvg(locked.platform, 12);
+      var fixedName = document.createElement("span");
+      fixedName.className = "lbl";
+      fixedName.textContent = locked.name || locked.host || "设备";
+      var fixedHost = document.createElement("span");
+      fixedHost.className = "host";
+      fixedHost.textContent = (locked.host || "") + (locked.port ? ":" + locked.port : "");
+      fixed.appendChild(fixedMini);
+      fixed.appendChild(fixedName);
+      fixed.appendChild(fixedHost);
+      box.appendChild(fixed);
+      updateSendButton();
+      return;
+    }
     if (!peers.length) {
       var empty = document.createElement("div");
       empty.className = "targets-empty";
@@ -913,7 +940,7 @@
     $("textPane").hidden = state.sendMode !== "text";
     $("sendSub").textContent = state.sendMode === "text"
       ? "文字会以 UTF-8 文本发送，对方确认后接收"
-      : "选择设备与文件，对方确认后开始传输";
+      : (state.lockedPeerId ? "文件会请求对方确认后开始传输" : "选择设备与文件，对方确认后开始传输");
     updateSendButton();
   }
 
@@ -949,8 +976,10 @@
 
   function openSend(peerId, files, mode) {
     var peers = (state.data && state.data.peers) || [];
-    if (peerId && peers.some(function (p) { return p.id === peerId; })) {
-      state.selectedPeerId = peerId;
+    var target = peerId ? peers.filter(function (p) { return p.id === peerId; })[0] || null : null;
+    state.lockedPeerId = target ? target.id : null;
+    if (target) {
+      state.selectedPeerId = target.id;
     } else if (!currentPeer()) {
       state.selectedPeerId = peers.length === 1 ? peers[0].id : null;
     }
@@ -963,8 +992,6 @@
     if (!sendDialog.open) sendDialog.showModal();
     if (state.sendMode === "text") setTimeout(function () { $("sendText").focus(); }, 40);
   }
-
-  $("pickSend").addEventListener("click", function () { openSend(null, [], "file"); });
 
   $("fileInput").addEventListener("change", function () {
     state.files = state.files.concat(Array.prototype.slice.call($("fileInput").files || []));

@@ -13,7 +13,6 @@ struct ContentView: View {
     @State private var showFileImporter = false
     @State private var showPhotoPicker = false
     @State private var selectedMediaItems: [PhotosPickerItem] = []
-    @State private var showPeerPicker = false
     @State private var showSourcePicker = false
     @State private var showSettings = false
     @State private var showManualPeer = false
@@ -62,16 +61,12 @@ struct ContentView: View {
             guard !items.isEmpty else { return }
             Task { await sendSelectedMedia(items) }
         }
-        .confirmationDialog("选择接收设备", isPresented: $showPeerPicker, titleVisibility: .visible) {
-            ForEach(node.peers) { peer in Button(peer.name) { choose(peer) } }
-            Button("取消", role: .cancel) {}
-        } message: { Text("选择要发送到的设备") }
         .confirmationDialog("选择发送内容", isPresented: $showSourcePicker, titleVisibility: .visible) {
             Button("照片或视频") { showPhotoPicker = true }
             Button("文件") { showFileImporter = true }
             Button("文字") { openTextComposer() }
             Button("取消", role: .cancel) { selectedPeer = nil }
-        } message: { Text("可以发送相册中的照片或视频、文件 App 中的内容，或一段文字") }
+        } message: { Text("发送到 \(selectedPeer?.name ?? "设备")：选择照片或视频、文件，或一段文字") }
         .sheet(isPresented: $showSettings) { SettingsView(node: node, lightMode: $lightMode).environment(\.lanftPalette, palette) }
         .sheet(isPresented: $showTextComposer) { textComposer.environment(\.lanftPalette, palette).presentationDetents([.medium, .large]) }
         .sheet(item: $selectedTransfer) { transfer in TransferDetailView(transfer: transfer).environment(\.lanftPalette, palette).presentationDetents([.medium]) }
@@ -112,15 +107,6 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.line))
-
-                Button { startTopSend() } label: {
-                    Image(systemName: "arrow.up.doc")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 50, height: 48)
-                }
-                .foregroundStyle(.white)
-                .background(palette.accentGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .accessibilityLabel("选择文件")
             }
         }
         .padding(.top, 5)
@@ -226,10 +212,6 @@ struct ContentView: View {
         .padding(.top, 2)
     }
 
-    private func startTopSend() {
-        guard !node.peers.isEmpty else { node.errorMessage = "暂未发现接收设备，请先手动添加 IP。"; return }
-        if node.peers.count == 1, let peer = node.peers.first { choose(peer) } else { showPeerPicker = true }
-    }
     private func choose(_ peer: Peer) {
         selectedPeer = peer
         showSourcePicker = true
