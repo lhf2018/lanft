@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct ContentView: View {
@@ -277,7 +278,9 @@ struct ContentView: View {
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.line))
                 HStack {
-                    Text("\(textDraft.count) 字").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(palette.muted)
+                    Text("\(textDraft.count) 字 · \(textDraft.utf8.count) / \(LanFTConstants.maxTextBytes) 字节")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(textDraft.utf8.count > LanFTConstants.maxTextBytes ? palette.danger : palette.muted)
                     Spacer()
                     Text("对方确认后保存为 txt").font(.caption2).foregroundStyle(palette.muted)
                 }
@@ -286,7 +289,11 @@ struct ContentView: View {
                     Button("发送") { sendTextNow() }
                         .buttonStyle(PrimaryButtonStyle())
                         .frame(maxWidth: .infinity)
-                        .disabled(textDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedPeer == nil)
+                        .disabled(
+                            textDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || textDraft.utf8.count > LanFTConstants.maxTextBytes
+                                || selectedPeer == nil
+                        )
                 }
             }.padding(24)
         }
@@ -455,6 +462,7 @@ private struct IncomingOfferView: View {
 
 private struct TransferDetailView: View {
     @Environment(\.lanftPalette) private var palette
+    @State private var copied = false
     let transfer: TransferSnapshot
     var body: some View {
         ZStack {
@@ -464,7 +472,22 @@ private struct TransferDetailView: View {
                 TransferRow(transfer: transfer)
                 if transfer.kind == "text", let text = transfer.text, !text.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("文字内容").font(.caption).foregroundStyle(palette.muted)
+                        HStack {
+                            Text("文字内容").font(.caption).foregroundStyle(palette.muted)
+                            Spacer()
+                            Button {
+                                UIPasteboard.general.string = text
+                                withAnimation(.easeInOut(duration: 0.18)) { copied = true }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                    withAnimation(.easeInOut(duration: 0.18)) { copied = false }
+                                }
+                            } label: {
+                                Label(copied ? "已复制" : "一键复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(SoftButtonStyle())
+                            .accessibilityLabel(copied ? "文字已复制" : "复制文字内容")
+                        }
                         ScrollView {
                             Text(text).font(.callout).foregroundStyle(palette.text2)
                                 .frame(maxWidth: .infinity, alignment: .leading)

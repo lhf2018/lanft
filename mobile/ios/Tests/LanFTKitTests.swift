@@ -46,4 +46,37 @@ final class LanFTKitTests: XCTestCase {
         XCTAssertEqual(store.offerStatus(offerID: offer.id)?.0, .cancelled)
         XCTAssertEqual(store.transfers().first(where: { $0.id == offer.id })?.status, .cancelled)
     }
+
+    func testRejectsOversizedTextOffer() throws {
+        let store = TransferStore(saveDirectory: FileManager.default.temporaryDirectory)
+        XCTAssertThrowsError(
+            try store.createIncoming(
+                OfferRequest(
+                    offerId: nil,
+                    fromId: "sender",
+                    fromName: "Sender",
+                    name: "message.txt",
+                    size: Int64(LanFTConstants.maxTextBytes + 1),
+                    kind: "text"
+                )
+            )
+        )
+    }
+
+    func testTextOfferIncludesSenderEndpoint() throws {
+        let request = OfferRequest(
+            offerId: "offer",
+            fromId: "ios",
+            fromName: "iPhone",
+            name: "message.txt",
+            size: 5,
+            kind: "text",
+            preview: "hello",
+            platform: "iOS",
+            port: Int(LanFTConstants.transferPort)
+        )
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        XCTAssertEqual(object["platform"] as? String, "iOS")
+        XCTAssertEqual(object["port"] as? Int, Int(LanFTConstants.transferPort))
+    }
 }

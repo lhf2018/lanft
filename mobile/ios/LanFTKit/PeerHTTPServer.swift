@@ -4,17 +4,22 @@ import Network
 public final class PeerHTTPServer: @unchecked Sendable {
     private let identity: DeviceIdentity
     private let transfers: TransferStore
+    private let port: UInt16
     private let queue = DispatchQueue(label: "com.lanft.peer-server", qos: .utility)
     private var listener: NWListener?
 
-    public init(identity: DeviceIdentity, transfers: TransferStore) {
+    public init(identity: DeviceIdentity, transfers: TransferStore, port: UInt16 = LanFTConstants.transferPort) {
         self.identity = identity
         self.transfers = transfers
+        self.port = port
     }
 
     public func start(onError: @escaping (Error) -> Void) throws {
         guard listener == nil else { return }
-        let listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: LanFTConstants.transferPort)!)
+        guard let listenerPort = NWEndpoint.Port(rawValue: port) else {
+            throw LanFTError.server("接收端口无效")
+        }
+        let listener = try NWListener(using: .tcp, on: listenerPort)
         listener.newConnectionHandler = { [weak self] connection in
             self?.handle(connection)
         }

@@ -40,6 +40,9 @@ public final class PeerClient: NSObject, @unchecked Sendable {
     public func send(text: String, to peer: Peer) async throws {
         let data = Data(text.utf8)
         guard !data.isEmpty else { throw LanFTError.server("文字不能为空") }
+        guard data.count <= LanFTConstants.maxTextBytes else {
+            throw LanFTError.server("文字不能超过 64 KiB")
+        }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LanFT-Text", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let name = "文字消息 \(Self.textTimestamp()).txt"
@@ -58,7 +61,15 @@ public final class PeerClient: NSObject, @unchecked Sendable {
             var offerRequest = URLRequest(url: base.appendingPathComponent("v1/offer"))
             offerRequest.httpMethod = "POST"
             offerRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            var request = OfferRequest(offerId: localID, fromId: identity.id, fromName: identity.name, name: name, size: size)
+            var request = OfferRequest(
+                offerId: localID,
+                fromId: identity.id,
+                fromName: identity.name,
+                name: name,
+                size: size,
+                platform: "iOS",
+                port: Int(LanFTConstants.transferPort)
+            )
             request.kind = kind
             request.preview = text.map { Self.preview($0) }
             offerRequest.httpBody = try JSONEncoder().encode(request)

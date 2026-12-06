@@ -71,6 +71,9 @@ public final class TransferStore: @unchecked Sendable {
         guard request.size >= 0 else { throw LanFTError.server("文件大小无效") }
         let id = UUID().uuidString.lowercased()
         let kind = request.kind == "text" ? "text" : "file"
+        if kind == "text", request.size > Int64(LanFTConstants.maxTextBytes) {
+            throw LanFTError.server("文字不能超过 64 KiB")
+        }
         let record = OfferRecord(
             id: id,
             fromID: request.fromId,

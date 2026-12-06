@@ -8,6 +8,7 @@ public enum LanFTConstants {
     public static let announceInterval: TimeInterval = 3
     public static let peerTTL: TimeInterval = 15
     public static let offerTTL: TimeInterval = 5 * 60
+    public static let maxTextBytes = 64 * 1024
 }
 
 public struct DeviceAnnouncement: Codable, Equatable, Sendable {
@@ -106,6 +107,8 @@ struct OfferRequest: Codable {
     let size: Int64
     var kind: String?
     var preview: String?
+    var platform: String?
+    var port: Int?
 
     init(
         offerId: String?,
@@ -114,7 +117,9 @@ struct OfferRequest: Codable {
         name: String,
         size: Int64,
         kind: String? = nil,
-        preview: String? = nil
+        preview: String? = nil,
+        platform: String? = nil,
+        port: Int? = nil
     ) {
         self.offerId = offerId
         self.fromId = fromId
@@ -123,6 +128,8 @@ struct OfferRequest: Codable {
         self.size = size
         self.kind = kind
         self.preview = preview
+        self.platform = platform
+        self.port = port
     }
 }
 
