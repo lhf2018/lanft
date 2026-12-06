@@ -3,7 +3,7 @@
 局域网文件互传：同一 Wi‑Fi / 有线网内，设备之间直接传照片、视频和大文件。  
 **不走公网、不压缩、不限大小**；用完退出即停止共享。
 
-当前已实现 **Windows 客户端**（本机网页 UI），并提供复用同一界面的 **macOS 桌面应用壳**。iOS 按同一协议后续对接。
+当前已实现 **Windows 客户端**、复用同一界面的 **macOS 桌面应用**，以及原生 SwiftUI **iOS 客户端**。
 
 | 文档 | 说明 |
 |------|------|
@@ -120,6 +120,16 @@ LANFT_MACOS_ARCH=universal ./desktop/scripts/build-macos.sh
 
 macOS 与 Windows 复用 `web/dist`，界面与交互保持一致。更多说明见 [`desktop/README.md`](desktop/README.md)。
 
+## 构建 iOS 应用
+
+需要完整版 Xcode（仅 Command Line Tools 不够）：
+
+```bash
+open mobile/ios/LanFT.xcodeproj
+```
+
+在 Xcode 中选择签名 Team，并确认已启用 Multicast Networking capability 后运行到 iPhone。首次启动请允许“本地网络”权限；传输大文件时让 App 保持前台。更多说明见 [`mobile/ios/README.md`](mobile/ios/README.md)。
+
 ---
 
 ## 端口
@@ -137,8 +147,9 @@ macOS 与 Windows 复用 `web/dist`，界面与交互保持一致。更多说明
 ```
 lanft/
 ├── agent/           # Go 节点（发现 + 传输 + 托管 UI）
-├── desktop/         # macOS 桌面壳（复用同一 Web UI）
 ├── web/dist/        # 前端静态页（构建时复制到 agent/webdist）
+├── desktop/         # macOS 桌面应用壳与构建脚本
+├── mobile/ios/      # 原生 SwiftUI iOS 客户端
 ├── shared/proto/    # 跨端协议说明
 ├── docs/            # 设计与使用文档
 ├── scripts/         # 编译 / 启动脚本

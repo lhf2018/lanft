@@ -19,6 +19,9 @@ agent/lanft
 # IDE / OS
 .idea/
 .vscode/
+xcuserdata/
+*.xcuserstate
+DerivedData/
 *.swp
 .DS_Store
 Thumbs.db

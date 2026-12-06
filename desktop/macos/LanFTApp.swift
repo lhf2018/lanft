@@ -57,7 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     private func createWindow() {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
+        // The desktop shell always renders the Web UI bundled with the current
+        // agent build. A non-persistent store prevents an older CSS/JS response
+        // from surviving an app upgrade and making macOS look different from
+        // the browser version.
+        configuration.websiteDataStore = .nonPersistent()
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -170,7 +174,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                 guard let self, !self.loadedApplication else { return }
                 if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 {
                     self.loadedApplication = true
-                    self.webView.load(URLRequest(url: localAppURL))
+                    var appRequest = URLRequest(url: localAppURL)
+                    appRequest.cachePolicy = .reloadIgnoringLocalCacheData
+                    self.webView.load(appRequest)
                     return
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {

@@ -1,6 +1,6 @@
 # 一期方案：Windows ↔ iOS（简单、免费、相对安全、有友好 UI）
 
-> v0.4 · **Windows 部分已落地**；当前实现以仓库代码 + 本文为准。总览见 `tech-design.md`。  
+> v0.5 · **Windows、macOS 与 iOS 已落地**；当前实现以仓库代码 + 本文为准。总览见 `tech-design.md`。
 > 用户操作见 [usage.md](usage.md)；协议见 [../shared/proto/README.md](../shared/proto/README.md)。
 
 ## 0. 设计原则（拍板）
@@ -41,9 +41,9 @@
 | 手动 IP、防火墙提示文案 | ✅ |
 | 退出即停 | ✅ |
 | `shared` 协议文档 | ✅ |
-| iOS 客户端 | ⏳ 未开始 |
+| iOS 客户端：发现、发送、确认接收、流式传输 | ✅ |
 
-**不做（一期）**：macOS 壳、TLS、mDNS、续传、多文件/文件夹、自动接收、付费服务。
+**不做（一期）**：TLS、mDNS、续传、文件夹、自动接收、付费服务。
 
 ---
 
@@ -65,7 +65,7 @@
 | 发现 | UDP 广播（端口 53319） |
 | 传输 | HTTP 明文 + 确认 + 短时 token（TCP 53317） |
 | UI | 本机 Web（TCP 53318） |
-| iOS | 稍后 Swift，同协议 |
+| iOS | SwiftUI + Network.framework，同协议 |
 
 ---
 
@@ -91,11 +91,11 @@
 
 ## 7. 后续
 
-1. iOS：`LanFTKit` + App，按协议联调 Win ↔ iPhone  
-2. 可选：桌面壳包装同一 Web、TLS、续传等  
+1. 继续完成 Win/macOS ↔ iPhone 的跨端传输回归测试
+2. 可选：TLS、续传、文件夹等
 
 ---
 
 ## 8. 结论
 
-一期 Windows：**UDP 找人 + HTTP 流式传文件 + 本机友好 UI**；安全靠确认与 token。代码已可编译运行，下一步补 iOS。
+一期多端：**UDP 找人 + HTTP 流式传文件 + 统一风格 UI**；安全靠确认与 token。iOS 源码和 Xcode 工程已加入仓库。
