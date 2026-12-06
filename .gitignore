@@ -34,3 +34,12 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Windows desktop build artifacts
+*.syso
+desktop/windows/lanft.ico
+desktop/windows/lanft-icon-256.png
+.tmp/
+agent/data/
+agent/Received/
+

@@ -24,8 +24,8 @@ for command_name in go xcrun rsync; do
   fi
 done
 
-mkdir -p "$build_dir" "$output_dir" "$project_root/agent/webdist"
-rsync -a --delete "$project_root/web/dist/" "$project_root/agent/webdist/"
+mkdir -p "$build_dir" "$output_dir" "$project_root/agent/internal/agentapp/webdist"
+rsync -a --delete "$project_root/web/dist/" "$project_root/agent/internal/agentapp/webdist/"
 
 icon_source="$build_dir/AppIcon-1024.png"
 iconset_dir="$build_dir/AppIcon.iconset"

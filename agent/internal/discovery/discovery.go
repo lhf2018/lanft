@@ -2,12 +2,17 @@ package discovery
 
 import (
 	"encoding/json"
+	"log"
 	"net"
 	"sync"
 	"time"
 
 	"github.com/lhf2018/lanft/internal/config"
 )
+
+// Debug turns on verbose discovery logging. The CLI and the desktop app both
+// expose it as -debug.
+var Debug bool
 
 type Announce struct {
 	Magic    string `json:"magic"`
@@ -26,6 +31,7 @@ type Peer struct {
 	Platform string    `json:"platform"`
 	LastSeen time.Time `json:"lastSeen"`
 	Manual   bool      `json:"manual"`
+	Scanned  bool      `json:"scanned,omitempty"`
 }
 
 type Registry struct {
@@ -68,6 +74,9 @@ func (r *Registry) Upsert(p Peer) {
 		existing.LastSeen = p.LastSeen
 		if p.Manual {
 			existing.Manual = true
+		}
+		if p.Scanned {
+			existing.Scanned = true
 		}
 		return
 	}
@@ -113,7 +122,7 @@ func (r *Registry) List() []Peer {
 	now := time.Now()
 	out := make([]Peer, 0, len(r.peers))
 	for id, p := range r.peers {
-		if !p.Manual && now.Sub(p.LastSeen) > time.Duration(config.PeerTTLSeconds)*time.Second {
+		if !p.Manual && !p.Scanned && now.Sub(p.LastSeen) > time.Duration(config.PeerTTLSeconds)*time.Second {
 			delete(r.peers, id)
 			continue
 		}
@@ -122,10 +131,27 @@ func (r *Registry) List() []Peer {
 	return out
 }
 
+// ListManual returns the peers that survive restarts: entries added by hand
+// and entries found by a subnet scan. Neither is expired by the discovery TTL.
+func (r *Registry) ListManual() []Peer {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Peer, 0)
+	for _, p := range r.peers {
+		if p.Manual || p.Scanned {
+			out = append(out, *p)
+		}
+	}
+	return out
+}
+
 type Service struct {
 	reg  *Registry
 	conn *net.UDPConn
 	stop chan struct{}
+
+	replyMu   sync.Mutex
+	lastReply map[string]time.Time
 }
 
 func Start(reg *Registry) (*Service, error) {
@@ -138,7 +164,12 @@ func Start(reg *Registry) (*Service, error) {
 		return nil, err
 	}
 	_ = conn.SetReadBuffer(1 << 20)
-	s := &Service{reg: reg, conn: conn, stop: make(chan struct{})}
+	s := &Service{
+		reg:       reg,
+		conn:      conn,
+		stop:      make(chan struct{}),
+		lastReply: make(map[string]time.Time),
+	}
 	go s.readLoop()
 	go s.announceLoop()
 	return s, nil
@@ -162,13 +193,24 @@ func (s *Service) readLoop() {
 			}
 		}
 		var a Announce
-		if json.Unmarshal(buf[:n], &a) != nil {
+		if err := json.Unmarshal(buf[:n], &a); err != nil {
+			if Debug {
+				log.Printf("discovery: ignored %d bytes from %s (bad json)", n, remote)
+			}
 			continue
 		}
 		if a.Magic != config.Magic || a.Ver != config.ProtocolVer || a.ID == "" {
 			continue
 		}
+		if a.ID == s.reg.Self().ID {
+			continue
+		}
 		host := remote.IP.String()
+		if _, seen := s.reg.Get(a.ID); !seen {
+			log.Printf("discovered %q (%s) at %s", a.Name, a.Platform, host)
+		} else if Debug {
+			log.Printf("discovery: %q at %s port %d", a.Name, host, a.Port)
+		}
 		s.reg.Upsert(Peer{
 			ID:       a.ID,
 			Name:     a.Name,
@@ -177,6 +219,45 @@ func (s *Service) readLoop() {
 			Platform: a.Platform,
 			LastSeen: time.Now(),
 		})
+		// Replace the "manual-<ip>" placeholder once the real device announces
+		// from that address, so the list never shows the same device twice.
+		s.reg.Remove("manual-" + host)
+		s.replyUnicast(remote)
+	}
+}
+
+// replyUnicast answers an announcement directly to its sender. Broadcast can be
+// filtered asymmetrically (access points often drop client broadcasts, and iOS
+// may send a limited broadcast out of another interface), while a unicast reply
+// always follows the route back to the device that was heard.
+func (s *Service) replyUnicast(remote *net.UDPAddr) {
+	if remote == nil {
+		return
+	}
+	host := remote.IP.String()
+	s.replyMu.Lock()
+	if last, ok := s.lastReply[host]; ok && time.Since(last) < 2*time.Second {
+		s.replyMu.Unlock()
+		return
+	}
+	s.lastReply[host] = time.Now()
+	s.replyMu.Unlock()
+
+	payload, err := json.Marshal(s.reg.Self())
+	if err != nil {
+		return
+	}
+	port := remote.Port
+	if port <= 0 {
+		port = config.DiscoveryPort
+	}
+	dst := &net.UDPAddr{IP: remote.IP, Port: port}
+	if _, err := s.conn.WriteToUDP(payload, dst); err != nil {
+		if Debug {
+			log.Printf("discovery: unicast reply to %s failed: %v", dst, err)
+		}
+	} else if Debug {
+		log.Printf("discovery: unicast reply to %s", dst)
 	}
 }
 
@@ -220,6 +301,9 @@ func (s *Service) broadcast() {
 			_, _ = s.conn.WriteToUDP(payload, dst)
 		}
 	}
+	// Limited broadcast: some networks forward only this form, others only the
+	// subnet-directed one, so send both.
+	_, _ = s.conn.WriteToUDP(payload, &net.UDPAddr{IP: net.IPv4bcast, Port: dstPort})
 	// also localhost for same-machine two-process tests
 	_, _ = s.conn.WriteToUDP(payload, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: dstPort})
 }

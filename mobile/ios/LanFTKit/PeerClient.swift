@@ -31,17 +31,37 @@ public final class PeerClient: NSObject, @unchecked Sendable {
 
         let values = try fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .nameKey])
         guard values.isRegularFile == true, let sizeValue = values.fileSize else { throw LanFTError.fileUnavailable }
-        let size = Int64(sizeValue)
-        let localID = UUID().uuidString.lowercased()
         let name = values.name ?? fileURL.lastPathComponent
-        transfers.trackOutbound(id: localID, name: name, size: size)
+        try await sendFile(fileURL: fileURL, name: name, size: Int64(sizeValue), kind: "file", text: nil, to: peer)
+    }
+
+    /// Sends a text message as a small UTF-8 .txt so that peers that predate
+    /// text messages still receive readable content.
+    public func send(text: String, to peer: Peer) async throws {
+        let data = Data(text.utf8)
+        guard !data.isEmpty else { throw LanFTError.server("文字不能为空") }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LanFT-Text", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let name = "文字消息 \(Self.textTimestamp()).txt"
+        let fileURL = directory.appendingPathComponent(name)
+        try data.write(to: fileURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        try await sendFile(fileURL: fileURL, name: name, size: Int64(data.count), kind: "text", text: text, to: peer)
+    }
+
+    private func sendFile(fileURL: URL, name: String, size: Int64, kind: String, text: String?, to peer: Peer) async throws {
+        let localID = UUID().uuidString.lowercased()
+        transfers.trackOutbound(id: localID, name: name, size: size, kind: kind, text: text)
 
         do {
             let base = try makeBaseURL(host: peer.host, port: peer.port)
             var offerRequest = URLRequest(url: base.appendingPathComponent("v1/offer"))
             offerRequest.httpMethod = "POST"
             offerRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            offerRequest.httpBody = try JSONEncoder().encode(OfferRequest(offerId: localID, fromId: identity.id, fromName: identity.name, name: name, size: size))
+            var request = OfferRequest(offerId: localID, fromId: identity.id, fromName: identity.name, name: name, size: size)
+            request.kind = kind
+            request.preview = text.map { Self.preview($0) }
+            offerRequest.httpBody = try JSONEncoder().encode(request)
             let (offerData, offerHTTP) = try await requestSession.data(for: offerRequest)
             try validate(offerHTTP)
             let offer = try JSONDecoder().decode(OfferResponse.self, from: offerData)
@@ -59,6 +79,21 @@ public final class PeerClient: NSObject, @unchecked Sendable {
             transfers.updateOutbound(id: localID, status: .failed, error: error.localizedDescription)
             throw error
         }
+    }
+
+    private static func textTimestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        return formatter.string(from: Date())
+    }
+
+    private static func preview(_ text: String) -> String {
+        let flat = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        if flat.count > 140 {
+            return String(flat.prefix(140)) + "…"
+        }
+        return flat
     }
 
     private func waitForAcceptance(base: URL, offerID: String, localID: String) async throws -> String {

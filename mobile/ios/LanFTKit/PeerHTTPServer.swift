@@ -32,8 +32,12 @@ public final class PeerHTTPServer: @unchecked Sendable {
 
     private func handle(_ connection: NWConnection) {
         let request = RequestContext(connection: connection)
-        connection.stateUpdateHandler = { [weak self, weak request] state in
-            guard let self, let request else { return }
+        // The handler keeps a strong reference to the request for the lifetime
+        // of the connection. Capturing it weakly would let it deallocate right
+        // after this method returns, so the connection would accept TCP but
+        // never read the request or send a response.
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
             switch state {
             case .ready: self.receive(request)
             case .failed(let error): request.fail(error, store: self.transfers)
@@ -61,6 +65,9 @@ public final class PeerHTTPServer: @unchecked Sendable {
             if complete {
                 if request.isBlob, request.receivedBody != request.contentLength {
                     request.fail(LanFTError.server("文件大小不匹配"), store: self.transfers)
+                } else if !request.finished {
+                    request.connection.cancel()
+                    request.finish()
                 }
                 return
             }
@@ -197,6 +204,7 @@ public final class PeerHTTPServer: @unchecked Sendable {
         response.append(body)
         request.connection.send(content: response, completion: .contentProcessed { _ in
             request.connection.cancel()
+            request.finish()
         })
     }
 }
@@ -224,6 +232,7 @@ private final class RequestContext: @unchecked Sendable {
         abortReceive(error, store: store)
         finished = true
         connection.cancel()
+        finish()
     }
 
     func abortReceive(_ error: Error, store: TransferStore) {
@@ -237,7 +246,14 @@ private final class RequestContext: @unchecked Sendable {
         if !finished, let target = receiveTarget, receivedBody != target.expectedSize {
             store.finishReceive(offerID: target.offerID, error: LanFTError.server("连接中断"))
         }
+        finish()
+    }
+
+    /// Breaks the connection <-> request retain cycle and releases the file.
+    func finish() {
+        connection.stateUpdateHandler = nil
         try? fileHandle?.close()
         fileHandle = nil
+        receiveTarget = nil
     }
 }

@@ -83,9 +83,12 @@ public final class LanFTNode: ObservableObject {
         }
     }
 
-    public func acceptPending() {
+    public func acceptPending(saveTo directory: URL? = nil) {
         guard let offer = pendingOffer else { return }
-        do { try store.accept(offerID: offer.id); refresh() }
+        do {
+            try store.accept(offerID: offer.id, saveDirectory: directory, securityScopedURL: directory)
+            refresh()
+        }
         catch { errorMessage = error.localizedDescription }
     }
 
@@ -97,6 +100,14 @@ public final class LanFTNode: ObservableObject {
 
     public func send(fileURL: URL, to peer: Peer) {
         send(fileURLs: [fileURL], to: peer)
+    }
+
+    public func send(text: String, to peer: Peer) {
+        Task {
+            do { try await client.send(text: text, to: peer) }
+            catch { errorMessage = "发送失败：\(error.localizedDescription)" }
+            refresh()
+        }
     }
 
     public func send(fileURLs: [URL], to peer: Peer) {

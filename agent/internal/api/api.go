@@ -27,6 +27,10 @@ type App struct {
 	DeviceName string
 	Platform   string
 	PeerPort   int
+
+	// OnManualPeersChanged is called after the manual peer list changes so the
+	// host can persist it.
+	OnManualPeersChanged func()
 }
 
 func (a *App) PeerMux() http.Handler {
@@ -44,8 +48,10 @@ func (a *App) LocalMux() http.Handler {
 	mux.HandleFunc("/api/state", a.handleState)
 	mux.HandleFunc("/api/settings", a.handleSettings)
 	mux.HandleFunc("/api/pick-dir", a.handlePickDir)
+	mux.HandleFunc("/api/discover/scan", a.handleScan)
 	mux.HandleFunc("/api/peers/manual", a.handleManualPeer)
 	mux.HandleFunc("/api/send", a.handleSend)
+	mux.HandleFunc("/api/send-text", a.handleSendText)
 	mux.HandleFunc("/api/transfers/", a.handleTransferAction)
 	mux.HandleFunc("/api/inbox/", a.handleInboxAction)
 	mux.HandleFunc("/api/hint", func(w http.ResponseWriter, r *http.Request) {
@@ -87,12 +93,17 @@ func (a *App) handleOffer(w http.ResponseWriter, r *http.Request) {
 		FromName string `json:"fromName"`
 		Name     string `json:"name"`
 		Size     int64  `json:"size"`
+		Kind     string `json:"kind"`
+		Preview  string `json:"preview"`
+		Platform string `json:"platform"`
+		Port     int    `json:"port"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	o, err := a.Xfer.CreateIncoming(body.FromID, body.FromName, body.Name, body.Size)
+	a.rememberSender(r, body.OfferID, body.FromID, body.FromName, body.Platform, body.Port)
+	o, err := a.Xfer.CreateIncoming(body.FromID, body.FromName, body.Name, body.Size, body.Kind, clipPreview(body.Preview))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -275,6 +286,15 @@ func (a *App) handlePickDir(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method", http.StatusMethodNotAllowed)
 		return
 	}
+	// The receive dialog asks for a folder for one transfer only; it must not
+	// change the default save directory.
+	applyToDefaults := true
+	var body struct {
+		Apply *bool `json:"apply"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err == nil && body.Apply != nil {
+		applyToDefaults = *body.Apply
+	}
 	path, err := platform.PickDirectory("选择 LanFT 保存目录")
 	if err != nil {
 		http.Error(w, "无法打开文件夹选择："+err.Error(), http.StatusInternalServerError)
@@ -288,7 +308,9 @@ func (a *App) handlePickDir(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	a.Xfer.SetSaveDir(path)
+	if applyToDefaults {
+		a.Xfer.SetSaveDir(path)
+	}
 	writeJSON(w, map[string]any{"ok": true, "path": path})
 }
 
@@ -343,6 +365,9 @@ func (a *App) handleManualPeer(w http.ResponseWriter, r *http.Request) {
 				a.Reg.Remove(manualID)
 			}
 		}
+	}
+	if a.OnManualPeersChanged != nil {
+		a.OnManualPeersChanged()
 	}
 	writeJSON(w, map[string]any{"ok": true, "peer": p})
 }
@@ -412,6 +437,7 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 		PeerID:    peer.ID,
 		PeerName:  peer.Name,
 		LocalPath: tmpPath,
+		Kind:      transfer.KindFile,
 	}
 	a.Xfer.TrackOutbound(o)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -438,6 +464,10 @@ func (a *App) runSend(ctx context.Context, o *transfer.Offer, peer *discovery.Pe
 		"fromName": a.DeviceName,
 		"name":     o.Name,
 		"size":     o.Size,
+		"kind":     o.Kind,
+		"preview":  o.Preview,
+		"platform": a.Platform,
+		"port":     a.PeerPort,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/offer", strings.NewReader(string(payload)))
 	if err != nil {
@@ -703,7 +733,18 @@ func (a *App) handleInboxAction(w http.ResponseWriter, r *http.Request) {
 	id, action := parts[0], parts[1]
 	switch action {
 	case "accept":
-		token, err := a.Xfer.Accept(id)
+		saveDir := ""
+		if r.Body != nil {
+			var body struct {
+				SaveDir string `json:"saveDir"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err != io.EOF {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			saveDir = strings.TrimSpace(body.SaveDir)
+		}
+		token, err := a.Xfer.Accept(id, saveDir)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -736,4 +777,141 @@ func withCORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+const maxTextMessageBytes = 64 << 10
+
+// handleSendText queues a text message. It travels as a small UTF-8 .txt blob
+// so clients that predate text messages still receive a readable file.
+func (a *App) handleSendText(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Peer string `json:"peer"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	peer, ok := a.Reg.Get(body.Peer)
+	if !ok {
+		http.Error(w, "找不到设备", http.StatusNotFound)
+		return
+	}
+	text := body.Text
+	if strings.TrimSpace(text) == "" {
+		http.Error(w, "文字不能为空", http.StatusBadRequest)
+		return
+	}
+	if len(text) > maxTextMessageBytes {
+		http.Error(w, "文字太长，请精简后再发", http.StatusBadRequest)
+		return
+	}
+
+	tmp, err := os.CreateTemp("", "lanft-text-*")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.WriteString(text); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpPath)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	offerID := idutil.New()
+	name := "文字消息 " + time.Now().Format("2006-01-02 15-04-05") + ".txt"
+	o := &transfer.Offer{
+		OfferID:   offerID,
+		FromID:    a.DeviceID,
+		FromName:  a.DeviceName,
+		Name:      name,
+		Size:      int64(len(text)),
+		Status:    transfer.StatusPending,
+		CreatedAt: time.Now(),
+		Direction: "out",
+		PeerHost:  peer.Host,
+		PeerPort:  peer.Port,
+		PeerID:    peer.ID,
+		PeerName:  peer.Name,
+		LocalPath: tmpPath,
+		Kind:      transfer.KindText,
+		Preview:   previewText(text, 140),
+		Text:      text,
+	}
+	a.Xfer.TrackOutbound(o)
+	ctx, cancel := context.WithCancel(context.Background())
+	a.Xfer.RegisterCancel(offerID, cancel)
+	go func() {
+		defer a.Xfer.ClearCancel(offerID)
+		a.runSend(ctx, o, peer)
+		if st, ok := a.Xfer.GetOffer(offerID); ok && (st.Status == transfer.StatusDone || st.Status == transfer.StatusRejected || st.Status == transfer.StatusExpired) {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	writeJSON(w, map[string]any{"ok": true, "offerId": offerID})
+}
+
+// previewText flattens whitespace and shortens a message for the list and the
+// incoming-request dialog.
+func previewText(text string, limit int) string {
+	flat := strings.Join(strings.Fields(text), " ")
+	runes := []rune(flat)
+	if len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return flat
+}
+
+func clipPreview(preview string) string {
+	runes := []rune(preview)
+	if len(runes) > 160 {
+		return string(runes[:160]) + "…"
+	}
+	return preview
+}
+
+// rememberSender registers the device that just contacted us. A phone whose
+// discovery broadcasts never reach this machine can still become visible (with
+// its name and address) the first time it sends something to us.
+func (a *App) rememberSender(r *http.Request, offerID, fromID, fromName, platform string, port int) {
+	if fromID == "" || fromID == a.DeviceID || fromName == "" {
+		return
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || host == "" {
+		return
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || ip.IsUnspecified() {
+		return
+	}
+	if platform == "" {
+		platform = "unknown"
+	}
+	if port <= 0 {
+		port = config.TransferPort
+	}
+	a.Reg.Upsert(discovery.Peer{
+		ID:       fromID,
+		Name:     fromName,
+		Host:     host,
+		Port:     port,
+		Platform: platform,
+		LastSeen: time.Now(),
+		Scanned:  true,
+	})
+	if a.OnManualPeersChanged != nil {
+		a.OnManualPeersChanged()
+	}
 }

@@ -51,7 +51,7 @@
 
 单页：附近设备、手动 IP、传输进度、设置（显示名 + **选择文件夹**）、接收确认弹窗、发送选文件弹窗。
 
-- Agent 托管 `web/dist`（嵌入 `agent/webdist`）
+- Agent 托管 `web/dist`（嵌入 `agent/internal/agentapp/webdist`，Windows 桌面窗口与浏览器共用）
 - 启动默认打开 `http://127.0.0.1:53318/`
 - 进度：本机 `/api/state` 轮询（约 500ms）
 

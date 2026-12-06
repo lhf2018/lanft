@@ -13,17 +13,24 @@ public final class TransferStore: @unchecked Sendable {
         let fromName: String
         let name: String
         let size: Int64
+        let kind: String
+        let preview: String
         let createdAt: Date
         var status: TransferStatus
         var token: String?
         var fileURL: URL?
+        var text: String?
+        var saveDirectory: URL?
+        var securityScopedURL: URL?
 
-        init(id: String, fromID: String, fromName: String, name: String, size: Int64) {
+        init(id: String, fromID: String, fromName: String, name: String, size: Int64, kind: String, preview: String) {
             self.id = id
             self.fromID = fromID
             self.fromName = fromName
             self.name = name
             self.size = size
+            self.kind = kind
+            self.preview = preview
             self.createdAt = Date()
             self.status = .pending
         }
@@ -35,6 +42,8 @@ public final class TransferStore: @unchecked Sendable {
                 fromName: fromName,
                 name: name,
                 size: size,
+                kind: kind,
+                preview: preview,
                 createdAt: createdAt,
                 status: status
             )
@@ -61,12 +70,15 @@ public final class TransferStore: @unchecked Sendable {
         let name = try sanitizeFileName(request.name)
         guard request.size >= 0 else { throw LanFTError.server("文件大小无效") }
         let id = UUID().uuidString.lowercased()
+        let kind = request.kind == "text" ? "text" : "file"
         let record = OfferRecord(
             id: id,
             fromID: request.fromId,
             fromName: request.fromName,
             name: name,
-            size: request.size
+            size: request.size,
+            kind: kind,
+            preview: String((request.preview ?? "").prefix(160))
         )
         return lock.withLock {
             offers[id] = record
@@ -83,7 +95,7 @@ public final class TransferStore: @unchecked Sendable {
         }
     }
 
-    public func accept(offerID: String) throws {
+    public func accept(offerID: String, saveDirectory: URL? = nil, securityScopedURL: URL? = nil) throws {
         try lock.withLock {
             guard let record = offers[offerID], record.status == .pending else {
                 throw LanFTError.server("接收请求不存在或状态已改变")
@@ -91,6 +103,12 @@ public final class TransferStore: @unchecked Sendable {
             guard Date().timeIntervalSince(record.createdAt) <= LanFTConstants.offerTTL else {
                 record.status = .expired
                 throw LanFTError.expired
+            }
+            if let directory = saveDirectory {
+                record.saveDirectory = directory
+            }
+            if let scoped = securityScopedURL {
+                record.securityScopedURL = scoped
             }
             let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
                 + UUID().uuidString.replacingOccurrences(of: "-", with: "")
@@ -116,6 +134,7 @@ public final class TransferStore: @unchecked Sendable {
             record.status = .cancelled
             if let token = record.token { tokenToOffer.removeValue(forKey: token) }
             if let url = record.fileURL { try? FileManager.default.removeItem(at: url) }
+            releaseScope(record)
             if var transfer = transferRecords[offerID] {
                 transfer.status = .cancelled
                 transfer.bytesPerSecond = 0
@@ -151,8 +170,9 @@ public final class TransferStore: @unchecked Sendable {
             guard contentLength == record.size else {
                 throw LanFTError.server("文件大小与请求不一致")
             }
-            try FileManager.default.createDirectory(at: saveDirectory, withIntermediateDirectories: true)
-            let destination = uniqueFileURL(name: record.name)
+            let directory = record.saveDirectory ?? saveDirectory
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let destination = uniqueFileURL(in: directory, name: record.name)
             guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
                 throw LanFTError.server("无法创建接收文件")
             }
@@ -166,7 +186,9 @@ public final class TransferStore: @unchecked Sendable {
                 total: record.size,
                 completed: 0,
                 bytesPerSecond: 0,
-                error: nil
+                error: nil,
+                kind: record.kind,
+                text: nil
             )
             return ReceiveTarget(offerID: offerID, fileURL: destination, expectedSize: record.size)
         }
@@ -187,6 +209,7 @@ public final class TransferStore: @unchecked Sendable {
             if let token = record.token { tokenToOffer.removeValue(forKey: token) }
             if record.status == .cancelled {
                 if let url = record.fileURL { try? FileManager.default.removeItem(at: url) }
+                releaseScope(record)
                 if var transfer = transferRecords[offerID] {
                     transfer.status = .cancelled
                     transfer.bytesPerSecond = 0
@@ -197,6 +220,7 @@ public final class TransferStore: @unchecked Sendable {
             if let error {
                 record.status = .failed
                 if let url = record.fileURL { try? FileManager.default.removeItem(at: url) }
+                releaseScope(record)
                 if var transfer = transferRecords[offerID] {
                     transfer.status = .failed
                     transfer.error = error.localizedDescription
@@ -204,17 +228,22 @@ public final class TransferStore: @unchecked Sendable {
                 }
             } else {
                 record.status = .done
+                if record.kind == "text", record.size <= 128 * 1024, let url = record.fileURL {
+                    record.text = try? String(contentsOf: url, encoding: .utf8)
+                }
+                releaseScope(record)
                 if var transfer = transferRecords[offerID] {
                     transfer.status = .done
                     transfer.completed = transfer.total
                     transfer.bytesPerSecond = 0
+                    transfer.text = record.text
                     transferRecords[offerID] = transfer
                 }
             }
         }
     }
 
-    public func trackOutbound(id: String, name: String, size: Int64) {
+    public func trackOutbound(id: String, name: String, size: Int64, kind: String = "file", text: String? = nil) {
         lock.withLock {
             transferRecords[id] = TransferSnapshot(
                 id: id,
@@ -224,7 +253,9 @@ public final class TransferStore: @unchecked Sendable {
                 total: size,
                 completed: 0,
                 bytesPerSecond: 0,
-                error: nil
+                error: nil,
+                kind: kind,
+                text: text
             )
         }
     }
@@ -260,16 +291,21 @@ public final class TransferStore: @unchecked Sendable {
         return name
     }
 
-    private func uniqueFileURL(name: String) -> URL {
-        let original = saveDirectory.appendingPathComponent(name)
+    private func uniqueFileURL(in directory: URL, name: String) -> URL {
+        let original = directory.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: original.path) else { return original }
         let ext = original.pathExtension
         let base = original.deletingPathExtension().lastPathComponent
         for index in 1..<1_000 {
             let candidateName = ext.isEmpty ? "\(base) (\(index))" : "\(base) (\(index)).\(ext)"
-            let candidate = saveDirectory.appendingPathComponent(candidateName)
+            let candidate = directory.appendingPathComponent(candidateName)
             if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
         }
-        return saveDirectory.appendingPathComponent("\(base)-\(UUID().uuidString.prefix(8)).\(ext)")
+        return directory.appendingPathComponent("\(base)-\(UUID().uuidString.prefix(8)).\(ext)")
+    }
+
+    private func releaseScope(_ record: OfferRecord) {
+        record.securityScopedURL?.stopAccessingSecurityScopedResource()
+        record.securityScopedURL = nil
     }
 }

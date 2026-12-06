@@ -9,8 +9,10 @@
     selectedPeerId: null,
     files: [],
     sending: false,
+    sendMode: "file",
     detailId: null,
     inboxOfferId: null,
+    inboxSaveDir: "",
     inboxCooldown: 0,
     offline: false,
     speedHistory: Object.create(null),
@@ -105,7 +107,8 @@
     if (p === "linux") return "Linux";
     if (p === "ios" || p === "iphone" || p === "ipad") return "iOS";
     if (p === "android") return "Android";
-    return platform ? String(platform) : "设备";
+    if (p === "unknown" || !p) return "设备";
+    return String(platform);
   }
 
   function svg(inner, size, stroke, fill) {
@@ -147,7 +150,8 @@
     refresh: svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>', 14, 1.8),
     gear: svg('<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.4.4.74.75.95H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.05z"/>', 14, 1.7),
     moon: svg('<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/>', 14, 1.8),
-    folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', 14, 1.8)
+    folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', 14, 1.8),
+    text: svg('<path d="M4 5h16"/><path d="M4 12h11"/><path d="M4 19h7"/>', 14, 1.9)
   };
 
   function statusInfo(status) {
@@ -273,12 +277,12 @@
 
     row.addEventListener("click", function (e) {
       if (e.target.closest("button")) return;
-      openSend(row.dataset.peerId, []);
+      openSend(row.dataset.peerId, [], "file");
     });
     row.addEventListener("keydown", function (e) {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        openSend(row.dataset.peerId, []);
+        openSend(row.dataset.peerId, [], "file");
       }
     });
     row.querySelector(".send-btn").addEventListener("click", function (e) {
@@ -315,12 +319,16 @@
     row.setAttribute("aria-label", "发送到 " + (p.name || p.host || "设备"));
     row.title = (p.name || p.host || "") + "\n" + (p.host || "") + ":" + (p.port || "");
     row.querySelector(".ava").innerHTML = deviceSvg(p.platform, 19);
-    row.querySelector(".pname").textContent = p.name || p.host || "未命名设备";
+    var unresolved = p.manual && (p.platform === "unknown" || p.platform === "未知" || p.name === p.host);
+    row.querySelector(".pname").textContent = unresolved ? "名称待解析" : (p.name || p.host || "未命名设备");
+    row.title = unresolved
+      ? (p.host || "") + ":" + (p.port || "") + "\n在手机上打开 LanFT 后会自动读取设备名"
+      : (p.name || p.host || "") + "\n" + (p.host || "") + ":" + (p.port || "");
     var tag = row.querySelector(".tag");
-    tag.textContent = p.manual ? "手动" : "在线";
-    tag.className = "tag" + (p.manual ? "" : " live");
+    tag.textContent = p.manual ? (unresolved ? "待解析" : "手动") : (p.scanned ? "扫描" : "在线");
+    tag.className = "tag" + (p.manual || p.scanned ? (p.scanned ? " live" : "") : " live");
     row.querySelector(".pmeta").textContent =
-      (p.host || "—") + " · " + (p.port || "—") + " · " + platformLabel(p.platform);
+      (p.host || "—") + " · " + (p.port || "—") + " · " + (unresolved ? "打开手机 LanFT 以读取名称" : platformLabel(p.platform));
     row.querySelector(".send-btn").setAttribute("aria-label", "发送到 " + (p.name || p.host || "设备"));
   }
 
@@ -408,11 +416,12 @@
   function updateXferRow(row, t) {
     var info = statusInfo(t.status);
     var pct = pctOf(t);
+    var isText = t.kind === "text";
     var fico = row.querySelector(".fico");
-    fico.textContent = extOf(t.name);
+    fico.textContent = isText ? "TXT" : extOf(t.name);
     fico.className = "fico " + info.fico;
     var nameEl = row.querySelector(".name b");
-    nameEl.textContent = t.name || "未命名文件";
+    nameEl.textContent = isText ? (t.preview || t.name || "文字消息") : (t.name || "未命名文件");
     nameEl.title = t.name || "";
     row.querySelector(".name span").textContent = fmtBytes(t.total);
     var route = row.querySelector(".route");
@@ -516,14 +525,22 @@
   /* ---------------- inbox ---------------- */
   function fillRecv(offer, settings) {
     var dlg = $("recvDialog");
+    var isText = offer.kind === "text";
+    var saveDir = state.inboxSaveDir || (settings && settings.saveDir) || "";
     dlg.dataset.offerId = offer.offerId;
+    dlg.dataset.kind = offer.kind || "file";
+    $("recvTitle").textContent = isText ? "收到文字消息" : "收到文件请求";
     $("recvSub").textContent = "来自 " + (offer.fromName || "对方设备");
-    $("recvIcon").textContent = extOf(offer.name);
-    $("recvName").textContent = offer.name || "文件";
+    $("recvIcon").textContent = isText ? "TXT" : extOf(offer.name);
+    $("recvName").textContent = isText ? (offer.preview || "文字消息") : (offer.name || "文件");
     $("recvName").title = offer.name || "";
-    $("recvMeta").textContent = fmtBytes(offer.size) + " · " + ((settings && settings.saveDir) || "保存目录");
+    $("recvMeta").textContent = fmtBytes(offer.size) + " · " + (saveDir || "保存目录");
     $("recvFrom").textContent = offer.fromName || "对方设备";
-    $("recvSave").textContent = (settings && settings.saveDir) || "—";
+    $("recvSave").textContent = saveDir || "—";
+    $("recvSave").title = saveDir || "";
+    $("recvPreview").hidden = !isText || !offer.preview;
+    $("recvPreview").textContent = isText ? (offer.preview || "") : "";
+    $("recvAccept").textContent = isText ? "接收文字" : "接收文件";
   }
 
   function renderInbox(inbox, settings) {
@@ -533,6 +550,9 @@
       if (dlg.open) dlg.close();
       state.inboxOfferId = null;
       return;
+    }
+    if (state.inboxOfferId !== offer.offerId) {
+      state.inboxSaveDir = "";
     }
     if (state.inboxOfferId !== offer.offerId || !dlg.open) {
       fillRecv(offer, settings);
@@ -551,7 +571,12 @@
     var accept = action === "accept";
     var btn = accept ? $("recvAccept") : $("recvReject");
     btn.disabled = true;
-    api("/api/inbox/" + encodeURIComponent(id) + "/" + action, { method: "POST" })
+    var opts = { method: "POST" };
+    if (accept) {
+      opts.headers = { "Content-Type": "application/json" };
+      opts.body = JSON.stringify({ saveDir: state.inboxSaveDir || "" });
+    }
+    api("/api/inbox/" + encodeURIComponent(id) + "/" + action, opts)
       .then(function () {
         state.inboxCooldown = Date.now() + 1800;
         dlg.close();
@@ -566,6 +591,23 @@
   }
 
   $("recvAccept").addEventListener("click", function () { inboxAction("accept"); });
+  $("recvPickDir").addEventListener("click", function () {
+    var btn = $("recvPickDir");
+    btn.disabled = true;
+    api("/api/pick-dir", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ apply: false })
+    }).then(function (res) {
+      if (!res || res.cancelled || !res.path) return;
+      state.inboxSaveDir = res.path;
+      var offer = ((state.data && state.data.inbox) || [])[0];
+      if (offer) fillRecv(offer, state.data.settings || {});
+      toast("本次保存到 " + res.path);
+    }).catch(function (err) {
+      toast(err.message || "无法选择文件夹", true);
+    }).then(function () { btn.disabled = false; });
+  });
   $("recvReject").addEventListener("click", function () { inboxAction("reject"); });
   $("recvDialog").addEventListener("close", function () {
     if (Date.now() < state.inboxCooldown) return;
@@ -617,10 +659,11 @@
     var info = statusInfo(t.status);
     var pct = pctOf(t);
     var peer = t.peerName || "设备";
+    var isText = t.kind === "text";
     $("dwSub").textContent = t.direction === "in" ? "来自 " + peer : "发送到 " + peer;
-    $("dwIcon").textContent = extOf(t.name);
+    $("dwIcon").textContent = isText ? "TXT" : extOf(t.name);
     $("dwIcon").className = "fico " + info.fico;
-    $("dwName").textContent = t.name || "未命名文件";
+    $("dwName").textContent = isText ? (t.preview || t.name || "文字消息") : (t.name || "未命名文件");
     $("dwName").title = t.name || "";
     var where = t.direction === "in" ? (t.localPath || (state.data.settings && state.data.settings.saveDir) || "保存目录") : "本机文件";
     $("dwMeta").textContent = fmtBytes(t.total) + " · " + where;
@@ -628,7 +671,15 @@
     $("dwPct").textContent = pct + "%";
     $("dwSpeed").textContent = info.active ? fmtSpeed(t.bytesPerSec) : "—";
     $("dwEta").textContent = fmtEta(t);
-    $("dwType").textContent = extOf(t.name) === "FILE" ? "文件" : extOf(t.name) + " 文件";
+    $("dwType").textContent = isText ? "文字消息" : (extOf(t.name) === "FILE" ? "文件" : extOf(t.name) + " 文件");
+    var textWrap = $("dwTextWrap");
+    if (isText && (t.text || t.preview)) {
+      textWrap.hidden = false;
+      $("dwText").textContent = t.text || t.preview;
+    } else {
+      textWrap.hidden = true;
+      $("dwText").textContent = "";
+    }
     $("dwFromLabel").textContent = t.direction === "in" ? "来源" : "目标";
     var from = peer;
     if (t.peerHost) from += " · " + t.peerHost + (t.peerPort ? ":" + t.peerPort : "");
@@ -681,6 +732,22 @@
     state.detailId = id;
     renderDetail();
   }
+
+  $("dwCopy").addEventListener("click", function () {
+    var text = $("dwText").textContent;
+    if (!text) return;
+    var done = function () { toast("文字已复制"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { toast("复制失败", true); });
+    } else {
+      var area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      try { document.execCommand("copy"); done(); } catch (e) { toast("复制失败", true); }
+      area.remove();
+    }
+  });
 
   $("dwStop").addEventListener("click", function () {
     if (state.detailId) cancelTransfer(state.detailId);
@@ -828,8 +895,26 @@
   function updateSendButton() {
     var btn = $("sendGo");
     if (!btn) return;
-    btn.disabled = state.sending || !state.files.length || !state.selectedPeerId;
+    var hasContent = state.sendMode === "text"
+      ? $("sendText").value.trim().length > 0
+      : state.files.length > 0;
+    btn.disabled = state.sending || !hasContent || !state.selectedPeerId;
     btn.textContent = state.sending ? "发送中…" : "发送";
+  }
+
+  function setSendMode(mode) {
+    state.sendMode = mode === "text" ? "text" : "file";
+    Array.prototype.forEach.call(document.querySelectorAll("#sendMode button"), function (b) {
+      var on = b.dataset.mode === state.sendMode;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("filePane").hidden = state.sendMode !== "file";
+    $("textPane").hidden = state.sendMode !== "text";
+    $("sendSub").textContent = state.sendMode === "text"
+      ? "文字会以 UTF-8 文本发送，对方确认后接收"
+      : "选择设备与文件，对方确认后开始传输";
+    updateSendButton();
   }
 
   function renderFiles() {
@@ -862,7 +947,7 @@
     updateSendButton();
   }
 
-  function openSend(peerId, files) {
+  function openSend(peerId, files, mode) {
     var peers = (state.data && state.data.peers) || [];
     if (peerId && peers.some(function (p) { return p.id === peerId; })) {
       state.selectedPeerId = peerId;
@@ -870,12 +955,16 @@
       state.selectedPeerId = peers.length === 1 ? peers[0].id : null;
     }
     state.files = files ? Array.prototype.slice.call(files) : [];
+    $("sendText").value = "";
+    updateTextCount();
     renderTargets();
     renderFiles();
+    setSendMode(mode || "file");
     if (!sendDialog.open) sendDialog.showModal();
+    if (state.sendMode === "text") setTimeout(function () { $("sendText").focus(); }, 40);
   }
 
-  $("pickFiles").addEventListener("click", function () { openSend(null, []); });
+  $("pickSend").addEventListener("click", function () { openSend(null, [], "file"); });
 
   $("fileInput").addEventListener("change", function () {
     state.files = state.files.concat(Array.prototype.slice.call($("fileInput").files || []));
@@ -912,6 +1001,10 @@
 
   $("sendGo").addEventListener("click", function () {
     if (state.sending) return;
+    if (state.sendMode === "text") {
+      sendTextMessage();
+      return;
+    }
     var peerId = state.selectedPeerId;
     if (!peerId || !state.files.length) return;
     state.sending = true;
@@ -953,6 +1046,50 @@
     });
   });
 
+  /* ---------------- text input ---------------- */
+  function updateTextCount() {
+    var value = $("sendText").value;
+    $("sendTextCount").textContent = Array.from(value).length + " 字";
+  }
+
+  function sendTextMessage() {
+    if (state.sending) return;
+    var text = $("sendText").value;
+    if (!text.trim() || !state.selectedPeerId) return;
+    state.sending = true;
+    updateSendButton();
+    api("/api/send-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ peer: state.selectedPeerId, text: text })
+    }).then(function () {
+      state.sending = false;
+      $("sendText").value = "";
+      updateTextCount();
+      sendDialog.close();
+      toast("已发送文字消息");
+      return poll(true);
+    }).catch(function (err) {
+      state.sending = false;
+      toast(err.message || "发送失败", true);
+      updateSendButton();
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("#sendMode button"), function (btn) {
+    btn.addEventListener("click", function () { setSendMode(btn.dataset.mode); });
+  });
+  $("sendText").addEventListener("input", function () {
+    updateTextCount();
+    updateSendButton();
+  });
+  $("sendText").addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      $("sendGo").click();
+    }
+  });
+
   /* ---------------- manual peer ---------------- */
   $("manualForm").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -977,9 +1114,29 @@
   $("refreshBtn").addEventListener("click", function () {
     var btn = $("refreshBtn");
     btn.disabled = true;
-    poll(true).then(function () { toast("已刷新附近设备"); })
-      .catch(function () {})
-      .then(function () { btn.disabled = false; });
+    btn.textContent = "扫描中…";
+    api("/api/discover/scan", { method: "POST" })
+      .then(function (res) {
+        var found = (res && res.found) || [];
+        return poll(true).then(function () {
+          if (!found.length) {
+            toast("扫描完成：未发现正在运行 LanFT 的设备", true);
+          } else if (found.length === 1) {
+            toast("已发现 " + (found[0].name || found[0].host));
+          } else {
+            toast("已发现 " + found.length + " 台设备");
+          }
+        });
+      })
+      .catch(function (err) {
+        return poll(true).then(function () {
+          toast(err.message || "扫描失败", true);
+        });
+      })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = "刷新";
+      });
   });
 
   /* ---------------- drag & drop ---------------- */
@@ -1017,7 +1174,7 @@
     e.preventDefault();
     hideDrop();
     if (sendDialog.open) return;
-    openSend(null, Array.prototype.slice.call(e.dataTransfer.files));
+    openSend(null, Array.prototype.slice.call(e.dataTransfer.files), "file");
   });
 
   /* ---------------- paste ---------------- */
@@ -1030,7 +1187,7 @@
       state.files = state.files.concat(files);
       renderFiles();
     } else {
-      openSend(null, files);
+      openSend(null, files, "file");
     }
     toast("已从剪贴板添加 " + files.length + " 个文件");
   });
@@ -1050,10 +1207,11 @@
       actions.push({
         label: "发送到 " + (p.name || p.host),
         icon: deviceSvg(p.platform, 14),
-        run: function () { openSend(p.id, []); }
+        run: function () { openSend(p.id, [], "file"); }
       });
     });
-    actions.push({ label: "选择文件", icon: ICON.upload, run: function () { openSend(null, []); } });
+    actions.push({ label: "发送文件", icon: ICON.upload, run: function () { openSend(null, [], "file"); } });
+    actions.push({ label: "发送文字", icon: ICON.text, run: function () { openSend(null, [], "text"); } });
     var hasActive = ((state.data && state.data.transfers) || []).some(function (t) {
       return t.status === "pending" || t.status === "accepted" || t.status === "sending" || t.status === "receiving";
     });

@@ -74,6 +74,8 @@ public struct IncomingOffer: Identifiable, Equatable, Sendable {
     public let fromName: String
     public let name: String
     public let size: Int64
+    public let kind: String
+    public let preview: String
     public let createdAt: Date
     public var status: TransferStatus
 }
@@ -87,6 +89,8 @@ public struct TransferSnapshot: Identifiable, Equatable, Sendable {
     public var completed: Int64
     public var bytesPerSecond: Int64
     public var error: String?
+    public let kind: String
+    public var text: String?
 
     public var fractionCompleted: Double {
         guard total > 0 else { return 0 }
@@ -100,6 +104,26 @@ struct OfferRequest: Codable {
     let fromName: String
     let name: String
     let size: Int64
+    var kind: String?
+    var preview: String?
+
+    init(
+        offerId: String?,
+        fromId: String,
+        fromName: String,
+        name: String,
+        size: Int64,
+        kind: String? = nil,
+        preview: String? = nil
+    ) {
+        self.offerId = offerId
+        self.fromId = fromId
+        self.fromName = fromName
+        self.name = name
+        self.size = size
+        self.kind = kind
+        self.preview = preview
+    }
 }
 
 struct OfferResponse: Codable {

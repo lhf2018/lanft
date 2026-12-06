@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -18,6 +19,16 @@ import (
 )
 
 type OfferStatus string
+
+const (
+	// KindFile is a regular file offer; KindText marks a text message that is
+	// transferred as a small UTF-8 .txt file so older clients still receive it.
+	KindFile = "file"
+	KindText = "text"
+
+	// MaxTextBytes is the largest text message kept in memory for display.
+	MaxTextBytes = 128 << 10
+)
 
 const (
 	StatusPending   OfferStatus = "pending"
@@ -48,6 +59,10 @@ type Offer struct {
 	RemoteOfferID string      `json:"remoteOfferId,omitempty"`
 	LocalPath     string      `json:"localPath,omitempty"`
 	Error         string      `json:"error,omitempty"`
+	Kind          string      `json:"kind,omitempty"`
+	Preview       string      `json:"preview,omitempty"`
+	Text          string      `json:"text,omitempty"`
+	SaveDir       string      `json:"saveDir,omitempty"`
 }
 
 type Progress struct {
@@ -63,6 +78,10 @@ type Progress struct {
 	PeerHost    string      `json:"peerHost,omitempty"`
 	PeerPort    int         `json:"peerPort,omitempty"`
 	LocalPath   string      `json:"localPath,omitempty"`
+	Kind        string      `json:"kind,omitempty"`
+	Preview     string      `json:"preview,omitempty"`
+	Text        string      `json:"text,omitempty"`
+	SaveDir     string      `json:"saveDir,omitempty"`
 	CreatedAt   time.Time   `json:"createdAt"`
 }
 
@@ -111,13 +130,16 @@ func SanitizeFileName(name string) (string, error) {
 	return name, nil
 }
 
-func (m *Manager) CreateIncoming(fromID, fromName, name string, size int64) (*Offer, error) {
+func (m *Manager) CreateIncoming(fromID, fromName, name string, size int64, kind, preview string) (*Offer, error) {
 	safe, err := SanitizeFileName(name)
 	if err != nil {
 		return nil, err
 	}
 	if size < 0 {
 		return nil, errors.New("非法大小")
+	}
+	if kind != KindText {
+		kind = KindFile
 	}
 	o := &Offer{
 		OfferID:   idutil.New(),
@@ -128,6 +150,8 @@ func (m *Manager) CreateIncoming(fromID, fromName, name string, size int64) (*Of
 		Status:    StatusPending,
 		CreatedAt: time.Now(),
 		Direction: "in",
+		Kind:      kind,
+		Preview:   preview,
 	}
 	m.mu.Lock()
 	m.inbox[o.OfferID] = o
@@ -149,7 +173,7 @@ func (m *Manager) GetOffer(offerID string) (*Offer, bool) {
 	return nil, false
 }
 
-func (m *Manager) Accept(offerID string) (string, error) {
+func (m *Manager) Accept(offerID, saveDir string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	o, ok := m.inbox[offerID]
@@ -162,6 +186,12 @@ func (m *Manager) Accept(offerID string) (string, error) {
 	if time.Since(o.CreatedAt) > time.Duration(config.OfferTTL)*time.Second {
 		o.Status = StatusExpired
 		return "", errors.New("请求已过期")
+	}
+	if saveDir != "" {
+		if err := os.MkdirAll(saveDir, 0o755); err != nil {
+			return "", fmt.Errorf("保存目录不可用：%w", err)
+		}
+		o.SaveDir = saveDir
 	}
 	token, err := randomToken()
 	if err != nil {
@@ -223,10 +253,14 @@ func (m *Manager) BeginReceive(token string) (*Offer, string, error) {
 		o.Status = StatusExpired
 		return nil, "", errors.New("token 已过期")
 	}
-	if err := os.MkdirAll(m.saveDir, 0o755); err != nil {
+	dir := o.SaveDir
+	if dir == "" {
+		dir = m.saveDir
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, "", err
 	}
-	path := uniquePath(m.saveDir, o.Name)
+	path := uniquePath(dir, o.Name)
 	o.Status = StatusReceiving
 	o.LocalPath = path
 	m.progress[o.OfferID] = &Progress{
@@ -239,6 +273,9 @@ func (m *Manager) BeginReceive(token string) (*Offer, string, error) {
 		PeerHost:  o.PeerHost,
 		PeerPort:  o.PeerPort,
 		LocalPath: path,
+		Kind:      o.Kind,
+		Preview:   o.Preview,
+		SaveDir:   o.SaveDir,
 		CreatedAt: o.CreatedAt,
 	}
 	cp := *o
@@ -283,10 +320,17 @@ func (m *Manager) FinishReceive(offerID string, err error) {
 		return
 	}
 	o.Status = StatusDone
+	if o.Kind == KindText && o.Size <= MaxTextBytes {
+		if data, err := os.ReadFile(o.LocalPath); err == nil {
+			o.Text = string(bytes.TrimPrefix(data, []byte("ï»¿")))
+		}
+	}
 	if p, ok := m.progress[offerID]; ok {
 		p.Status = StatusDone
 		p.Done = o.Size
 		p.BytesPerSec = 0
+		p.Kind = o.Kind
+		p.Text = o.Text
 	}
 }
 
@@ -303,6 +347,10 @@ func (m *Manager) TrackOutbound(o *Offer) {
 		PeerHost:  o.PeerHost,
 		PeerPort:  o.PeerPort,
 		LocalPath: o.LocalPath,
+		Kind:      o.Kind,
+		Preview:   o.Preview,
+		Text:      o.Text,
+		SaveDir:   o.SaveDir,
 		CreatedAt: o.CreatedAt,
 	}
 	m.mu.Unlock()

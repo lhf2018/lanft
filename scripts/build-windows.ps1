@@ -6,8 +6,8 @@ if (-not $root) { $root = "G:\code\lan-file-transfer" }
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $root
 
-New-Item -ItemType Directory -Force -Path "agent\webdist" | Out-Null
-Copy-Item -Force -Recurse "web\dist\*" "agent\webdist\"
+New-Item -ItemType Directory -Force -Path "agent\internal\agentapp\webdist" | Out-Null
+Copy-Item -Force -Recurse "web\dist\*" "agent\internal\agentapp\webdist\"
 
 $go = $null
 foreach ($c in @(

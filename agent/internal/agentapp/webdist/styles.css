@@ -506,6 +506,7 @@ body.theme-ivory .peer-radar .ring { border-color: rgba(35, 31, 24, 0.14); }
   transition: background 0.2s, color 0.2s;
 }
 .seg button.on { background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-soft); }
+.seg.seg2 { grid-template-columns: repeat(2, 1fr); }
 .kv { display: grid; }
 .kv div { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
 .kv div:last-child { border-bottom: 0; }
@@ -586,6 +587,31 @@ dialog::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(6px); 
 .file-list .sz { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--muted); flex: none; }
 .file-list .x { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0 2px; flex: none; }
 .file-list .x:hover { color: var(--danger); }
+
+.msg-body {
+  margin: 0; padding: 12px 14px;
+  max-height: 190px; overflow: auto;
+  border-radius: 13px; border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: inherit; font-size: 12.5px; line-height: 1.65;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.msg-body[hidden] { display: none; }
+.save-edit { display: flex; align-items: baseline; gap: 10px; min-width: 0; max-width: 72%; }
+.save-edit b { max-width: 100%; }
+.text-area {
+  width: 100%; min-height: 150px; resize: vertical;
+  padding: 12px 14px;
+  border-radius: 14px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text);
+  font: inherit; font-size: 13px; line-height: 1.65;
+  outline: 0;
+}
+.text-area::placeholder { color: var(--muted); }
+.text-area:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.text-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.text-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
 /* ---------------- drop overlay ---------------- */
 .drop {

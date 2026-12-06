@@ -16,6 +16,8 @@ struct ContentView: View {
     @State private var showSourcePicker = false
     @State private var showSettings = false
     @State private var showManualPeer = false
+    @State private var showTextComposer = false
+    @State private var textDraft = ""
 
     private var palette: LanFTPalette { LanFTPalette(light: lightMode) }
 
@@ -62,15 +64,17 @@ struct ContentView: View {
         .confirmationDialog("选择接收设备", isPresented: $showPeerPicker, titleVisibility: .visible) {
             ForEach(node.peers) { peer in Button(peer.name) { choose(peer) } }
             Button("取消", role: .cancel) {}
-        } message: { Text("选择文件要发送到的设备") }
+        } message: { Text("选择要发送到的设备") }
         .confirmationDialog("选择发送内容", isPresented: $showSourcePicker, titleVisibility: .visible) {
             Button("照片或视频") { showPhotoPicker = true }
             Button("文件") { showFileImporter = true }
+            Button("文字") { openTextComposer() }
             Button("取消", role: .cancel) { selectedPeer = nil }
-        } message: { Text("可以从相册多选照片和视频，也可以发送“文件”App 中的内容") }
+        } message: { Text("可以发送相册中的照片或视频、文件 App 中的内容，或一段文字") }
         .sheet(isPresented: $showSettings) { SettingsView(node: node, lightMode: $lightMode).environment(\.lanftPalette, palette) }
+        .sheet(isPresented: $showTextComposer) { textComposer.environment(\.lanftPalette, palette).presentationDetents([.medium, .large]) }
         .sheet(item: $selectedTransfer) { transfer in TransferDetailView(transfer: transfer).environment(\.lanftPalette, palette).presentationDetents([.medium]) }
-        .sheet(isPresented: incomingBinding) { IncomingOfferView(node: node).environment(\.lanftPalette, palette).presentationDetents([.height(330)]) }
+        .sheet(isPresented: incomingBinding) { IncomingOfferView(node: node).environment(\.lanftPalette, palette).presentationDetents([.medium]) }
         .alert("LanFT", isPresented: errorBinding) { Button("好") { node.errorMessage = nil } } message: { Text(node.errorMessage ?? "") }
     }
 
@@ -229,6 +233,64 @@ struct ContentView: View {
         selectedPeer = peer
         showSourcePicker = true
     }
+    private func openTextComposer() {
+        textDraft = ""
+        // Let the source-picker dialog finish dismissing before presenting the sheet.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            showTextComposer = true
+        }
+    }
+
+    private func sendTextNow() {
+        guard let peer = selectedPeer else { return }
+        let text = textDraft
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        node.send(text: text, to: peer)
+        showTextComposer = false
+        textDraft = ""
+        selectedPeer = nil
+    }
+
+    private var textComposer: some View {
+        ZStack {
+            palette.background.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("发送文字").font(.title2.bold()).foregroundStyle(palette.text)
+                        Text(selectedPeer.map { "发送到 " + $0.name } ?? "选择设备")
+                            .font(.caption).foregroundStyle(palette.muted)
+                    }
+                    Spacer()
+                    Button { showTextComposer = false } label: {
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                            .frame(width: 34, height: 34)
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.line))
+                    }.foregroundStyle(palette.muted)
+                }
+                TextEditor(text: $textDraft)
+                    .scrollContentBackground(.hidden)
+                    .foregroundStyle(palette.text)
+                    .frame(minHeight: 190)
+                    .padding(8)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.line))
+                HStack {
+                    Text("\(textDraft.count) 字").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(palette.muted)
+                    Spacer()
+                    Text("对方确认后保存为 txt").font(.caption2).foregroundStyle(palette.muted)
+                }
+                HStack(spacing: 10) {
+                    Button("取消") { showTextComposer = false }.frame(maxWidth: .infinity)
+                    Button("发送") { sendTextNow() }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .frame(maxWidth: .infinity)
+                        .disabled(textDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedPeer == nil)
+                }
+            }.padding(24)
+        }
+    }
 
     @MainActor
     private func sendSelectedMedia(_ items: [PhotosPickerItem]) async {
@@ -333,19 +395,59 @@ private struct RadarView: View {
 private struct IncomingOfferView: View {
     @Environment(\.lanftPalette) private var palette
     @ObservedObject var node: LanFTNode
+    @State private var showFolderPicker = false
+
     var body: some View {
         ZStack {
             palette.background.ignoresSafeArea()
             if let offer = node.pendingOffer {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("收到文件请求").font(.title2.bold()).foregroundStyle(palette.text)
-                    HStack(spacing: 14) {
-                        ZStack { RoundedRectangle(cornerRadius: 15).fill(palette.accentGradient); Text(String(URL(fileURLWithPath: offer.name).pathExtension.uppercased().prefix(4))).font(.caption.bold()).foregroundStyle(.white) }.frame(width: 54, height: 54)
-                        VStack(alignment: .leading, spacing: 4) { Text(offer.name).font(.headline).foregroundStyle(palette.text).lineLimit(2); Text("\(ByteCountFormatter.string(fromByteCount: offer.size, countStyle: .file)) · 来自 \(offer.fromName)").font(.caption).foregroundStyle(palette.muted) }
-                    }
-                    Text("文件会保存到“文件”App → LanFT。传输期间请保持应用在前台。\n").font(.footnote).foregroundStyle(palette.text2)
-                    HStack { Button("拒绝", role: .destructive) { node.rejectPending() }.frame(maxWidth: .infinity); Button("接收文件") { node.acceptPending() }.buttonStyle(PrimaryButtonStyle()).frame(maxWidth: .infinity) }
-                }.padding(24)
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text(offer.kind == "text" ? "收到文字消息" : "收到文件请求")
+                            .font(.title2.bold()).foregroundStyle(palette.text)
+                        HStack(spacing: 14) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 15).fill(palette.accentGradient)
+                                Image(systemName: offer.kind == "text" ? "text.alignleft" : "doc.fill")
+                                    .font(.system(size: 21, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }.frame(width: 54, height: 54)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(offer.kind == "text" ? "文字消息" : offer.name)
+                                    .font(.headline).foregroundStyle(palette.text).lineLimit(2)
+                                Text("\(ByteCountFormatter.string(fromByteCount: offer.size, countStyle: .file)) · 来自 \(offer.fromName)")
+                                    .font(.caption).foregroundStyle(palette.muted)
+                            }
+                        }
+                        if offer.kind == "text" && !offer.preview.isEmpty {
+                            Text(offer.preview)
+                                .font(.footnote)
+                                .foregroundStyle(palette.text2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.line))
+                        }
+                        Text("默认保存到“文件”App → LanFT。点“另存到…”可以选择本次的文件夹；传输期间请保持应用在前台。")
+                            .font(.footnote).foregroundStyle(palette.text2)
+                        HStack(spacing: 8) {
+                            Button("拒绝", role: .destructive) { node.rejectPending() }
+                            Button("另存到…") { showFolderPicker = true }.buttonStyle(SoftButtonStyle())
+                            Button(offer.kind == "text" ? "接收文字" : "接收文件") { node.acceptPending() }
+                                .buttonStyle(PrimaryButtonStyle())
+                        }
+                    }.padding(24)
+                }
+            }
+        }
+        .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                _ = url.startAccessingSecurityScopedResource()
+                node.acceptPending(saveTo: url)
+            case .failure(let error):
+                node.errorMessage = error.localizedDescription
             }
         }
     }
@@ -360,6 +462,19 @@ private struct TransferDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("传输详情").font(.title2.bold()).foregroundStyle(palette.text)
                 TransferRow(transfer: transfer)
+                if transfer.kind == "text", let text = transfer.text, !text.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("文字内容").font(.caption).foregroundStyle(palette.muted)
+                        ScrollView {
+                            Text(text).font(.callout).foregroundStyle(palette.text2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 170)
+                        .padding(12)
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.line))
+                    }
+                }
                 HStack { stat("进度", "\(Int(transfer.fractionCompleted * 100))%"); stat("速度", transfer.bytesPerSecond > 0 ? "\(ByteCountFormatter.string(fromByteCount: transfer.bytesPerSecond, countStyle: .file))/s" : "—"); stat("方向", transfer.direction == "in" ? "接收" : "发送") }
                 Spacer()
             }.padding(24)

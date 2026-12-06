@@ -13,8 +13,8 @@ struct TransferRow: View {
                         Text(fileExtension).font(.system(size: 9, weight: .bold, design: .rounded)).foregroundStyle(.white)
                     }.frame(width: 42, height: 42)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(transfer.name).font(.subheadline.weight(.semibold)).foregroundStyle(palette.text).lineLimit(1)
-                        Text("\(transfer.direction == "in" ? "接收" : "发送") · \(formattedTotal)").font(.caption).foregroundStyle(palette.muted)
+                        Text(displayName).font(.subheadline.weight(.semibold)).foregroundStyle(palette.text).lineLimit(2)
+                        Text("\(transfer.direction == "in" ? "接收" : "发送") · \(transfer.kind == "text" ? "文字消息" : formattedTotal)").font(.caption).foregroundStyle(palette.muted)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 3) {
@@ -36,7 +36,20 @@ struct TransferRow: View {
         }.buttonStyle(.plain)
     }
     private var iconGradient: LinearGradient { LinearGradient(colors: transfer.status == .failed ? [palette.danger, palette.warning] : [palette.accent, palette.accent2], startPoint: .topLeading, endPoint: .bottomTrailing) }
-    private var fileExtension: String { let ext = URL(fileURLWithPath: transfer.name).pathExtension.uppercased(); return String((ext.isEmpty ? "FILE" : ext).prefix(4)) }
+    private var fileExtension: String {
+        if transfer.kind == "text" { return "TXT" }
+        let ext = URL(fileURLWithPath: transfer.name).pathExtension.uppercased()
+        return String((ext.isEmpty ? "FILE" : ext).prefix(4))
+    }
+    private var displayName: String {
+        if transfer.kind == "text" {
+            if let text = transfer.text, !text.isEmpty {
+                return text.replacingOccurrences(of: "\n", with: " ")
+            }
+            return transfer.name.isEmpty ? "文字消息" : transfer.name
+        }
+        return transfer.name
+    }
     private var formattedTotal: String { ByteCountFormatter.string(fromByteCount: transfer.total, countStyle: .file) }
     private var formattedCompleted: String { ByteCountFormatter.string(fromByteCount: transfer.completed, countStyle: .file) }
     private var formattedSpeed: String { ByteCountFormatter.string(fromByteCount: transfer.bytesPerSecond, countStyle: .file) }

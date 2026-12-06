@@ -9,6 +9,8 @@ public final class DiscoveryService: @unchecked Sendable {
     private var readSource: DispatchSourceRead?
     private var timer: DispatchSourceTimer?
     private var peerRecords: [String: Peer] = [:]
+    /// Last unicast reply per host, used to avoid a reply ping-pong.
+    private var lastReply: [String: Date] = [:]
 
     public init(identity: DeviceIdentity) {
         self.identity = identity
@@ -87,15 +89,89 @@ public final class DiscoveryService: @unchecked Sendable {
 
     private func broadcast(fd: Int32) {
         guard let data = try? JSONEncoder().encode(identity.announcement()) else { return }
-        var destination = sockaddr_in()
-        destination.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        destination.sin_family = sa_family_t(AF_INET)
-        destination.sin_port = in_port_t(LanFTConstants.discoveryPort).bigEndian
-        inet_pton(AF_INET, "255.255.255.255", &destination.sin_addr)
+        for destination in broadcastDestinations() {
+            send(data, fd: fd, to: destination)
+        }
+    }
+
+    /// Every IPv4 subnet broadcast plus the limited broadcast address. Some
+    /// access points forward only one of the two forms, and iOS may send a
+    /// limited broadcast through the wrong interface, so cover all of them.
+    private func broadcastDestinations() -> [in_addr] {
+        var destinations: [in_addr] = [in_addr(s_addr: UInt32.max)]
+        var addresses: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&addresses) == 0, let first = addresses else { return destinations }
+        defer { freeifaddrs(addresses) }
+
+        var seen = Set<UInt32>()
+        for pointer in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let interface = pointer.pointee
+            guard let address = interface.ifa_addr,
+                  address.pointee.sa_family == UInt8(AF_INET),
+                  let mask = interface.ifa_netmask else { continue }
+            let name = String(cString: interface.ifa_name)
+            guard name != "lo0" else { continue }
+
+            let addressValue = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                $0.pointee.sin_addr.s_addr
+            }
+            let maskValue = mask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                $0.pointee.sin_addr.s_addr
+            }
+            let ip = UInt32(bigEndian: addressValue)
+            let netmask = UInt32(bigEndian: maskValue)
+            guard ip != 0, netmask != 0 else { continue }
+            // Skip 169.254/16 link-local addresses.
+            guard ip & 0xFFFF_0000 != 0xA9FE_0000 else { continue }
+
+            let subnetBroadcast = ip | ~netmask
+            guard seen.insert(subnetBroadcast).inserted else { continue }
+            destinations.append(in_addr(s_addr: subnetBroadcast.bigEndian))
+        }
+        return destinations
+    }
+
+    private func send(_ data: Data, fd: Int32, to destination: in_addr) {
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = in_port_t(LanFTConstants.discoveryPort).bigEndian
+        address.sin_addr = destination
 
         data.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress else { return }
-            withUnsafePointer(to: &destination) {
+            withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    _ = Darwin.sendto(
+                        fd,
+                        base,
+                        data.count,
+                        0,
+                        $0,
+                        socklen_t(MemoryLayout<sockaddr_in>.size)
+                    )
+                }
+            }
+        }
+    }
+
+    /// Answers the sender directly. A unicast reply always takes the route back
+    /// to the device that announced itself, even when its broadcasts are
+    /// filtered by the access point or leave through another interface.
+    private func replyUnicast(fd: Int32, to host: String) {
+        let now = Date()
+        if let last = lastReply[host], now.timeIntervalSince(last) < 2 { return }
+        lastReply[host] = now
+        guard let data = try? JSONEncoder().encode(identity.announcement()) else { return }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = in_port_t(LanFTConstants.discoveryPort).bigEndian
+        guard inet_pton(AF_INET, host, &address.sin_addr) == 1 else { return }
+
+        data.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            withUnsafePointer(to: &address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                     _ = Darwin.sendto(
                         fd,
@@ -154,6 +230,7 @@ public final class DiscoveryService: @unchecked Sendable {
                     peerRecords[peer.id] = peer
                 }
             }
+            replyUnicast(fd: fd, to: host)
         }
     }
 
